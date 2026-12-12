@@ -61,7 +61,7 @@ class WakeWordService : Service() {
             Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_jarvis)
                 .setContentTitle("Jarvis está ouvindo")
-                .setContentText("Detecção de "Ei Jarvis" ativada. O reconhecimento offline depende do pacote de voz instalado.")
+                .setContentText("Detecção da palavra de ativação iniciada. O modo offline depende do pacote de voz instalado.")
                 .setContentIntent(pending)
                 .setOngoing(true)
                 .build()
@@ -103,6 +103,7 @@ class WakeWordService : Service() {
                                 startActivity(launch)
                                 stopListening()
                                 active = false
+                                getSharedPreferences("jarvis", MODE_PRIVATE).edit().putBoolean("wake_word_enabled", false).apply()
                                 stopForeground(true)
                                 stopSelf()
                             } else listenAgain(350)
