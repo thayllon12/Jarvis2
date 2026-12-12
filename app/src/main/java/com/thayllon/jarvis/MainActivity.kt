@@ -59,6 +59,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var speech: SpeechRecognizer? = null
     private var ttsReady = false
     private val prefs by lazy { getSharedPreferences("jarvis", Context.MODE_PRIVATE) }
+    private val memory by lazy { AgentMemory(this) }
     private val bg = 0xFF050A12.toInt()
     private val panel = 0xFF0D1725.toInt()
     private val cyan = 0xFF52DFFF.toInt()
@@ -73,6 +74,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
         buildInterface()
         addMessage("Jarvis", "Sistemas iniciados. Estou pronto para receber objetivos, planejar tarefas e ajudar você a executá-las.")
+        if (intent?.getBooleanExtra("wake_word_detected", false) == true) window.decorView.post { startVoiceInput() }
         val core = try { nativeCoreStatus() } catch (_: Throwable) { "Rust core indisponível nesta compilação" }
         status.text = "ONLINE  •  $core"
     }
@@ -116,7 +118,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(actionButton("VOZ") { startVoiceInput() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) })
         actions.addView(actionButton("LER TELA") { readScreen() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
-        actions.addView(actionButton("AUTOMAÇÃO") { openAccessibilitySettings() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(6) })
+        actions.addView(actionButton("AUTOMAÇÃO") { openAccessibilitySettings() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
+        actions.addView(actionButton("WAKE WORD") { toggleWakeWord() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(4) })
         root.addView(actions)
 
         scroll = ScrollView(this).apply { isFillViewport = false; clipToPadding = false }
@@ -187,10 +190,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         input.setText("")
         (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
         addMessage("Você", text)
+        memory.addMessage("user", text)
+        memory.recordPattern(text)
+        if (memory.rememberExplicitly(text)) {
+            val saved = "Memória salva localmente. Você pode solicitar que eu a utilize em conversas futuras."
+            memory.addMessage("assistant", saved)
+            addMessage("Jarvis", saved)
+            speak(saved)
+            return
+        }
         val prepared = try { nativePrepareTask(text) } catch (_: Throwable) { text }
         val local = handleLocalCommand(text)
         if (local != null) {
             addMessage("Jarvis", local)
+            memory.addMessage("assistant", local)
             speak(local)
             return
         }
@@ -207,6 +220,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             runOnUiThread {
                 status.text = "ONLINE  •  PRONTO PARA NOVA TAREFA"
                 addMessage("Jarvis", answer)
+                memory.addMessage("assistant", answer)
                 speak(answer)
             }
         }
@@ -242,7 +256,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 setRequestProperty("Authorization", "Bearer $key")
                 setRequestProperty("Content-Type", "application/json")
             }
-            val system = """Você é Jarvis, um agente pessoal para Android. Responda em português brasileiro, com clareza e objetividade. Ajude a planejar objetivos complexos em etapas, identifique limitações e nunca afirme que executou ações que não executou. O aplicativo pode abrir alguns apps e futuramente executar ações acessíveis com autorização explícita. Não invente acesso ao dispositivo. Para tarefas longas, apresente um plano verificável e peça confirmação antes de ações importantes."""
+            val system = """Você é Jarvis, um agente pessoal para Android. Responda em português brasileiro. Planeje objetivos complexos em etapas curtas, identifique a skill necessária, diferencie ações tentadas de resultados verificados e nunca afirme que executou algo sem evidência. Use as memórias e padrões como contexto auxiliar, sem presumir que padrões sejam ordens. Peça confirmação antes de ações importantes.\n\n${memory.contextForAi()}"""
             val body = JSONObject()
                 .put("model", prefs.getString("model", "gpt-4o-mini"))
                 .put("messages", JSONArray()
@@ -340,6 +354,28 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun toggleWakeWord() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 42)
+            return
+        }
+        val running = prefs.getBoolean("wake_word_enabled", false)
+        val action = if (running) WakeWordService.ACTION_STOP else WakeWordService.ACTION_START
+        val serviceIntent = Intent(this, WakeWordService::class.java).setAction(action)
+        try {
+            if (running) startService(serviceIntent) else if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
+            prefs.edit().putBoolean("wake_word_enabled", !running).apply()
+            val message = if (running) "Ativação por voz desativada." else "Ativação por voz solicitada. Diga Ei Jarvis quando o serviço estiver ouvindo."
+            addMessage("Jarvis", message)
+        } catch (e: Exception) { addMessage("Jarvis", "Não consegui iniciar o serviço de voz: ${e.localizedMessage ?: "erro"}") }
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent?.getBooleanExtra("wake_word_detected", false) == true) startVoiceInput()
+    }
+
     private fun openAccessibilitySettings() {
         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
@@ -355,7 +391,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 41 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startVoiceInput()
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            if (requestCode == 41) startVoiceInput()
+            if (requestCode == 42) toggleWakeWord()
+        }
     }
 
     override fun onDestroy() {
