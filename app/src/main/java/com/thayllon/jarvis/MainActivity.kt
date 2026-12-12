@@ -60,6 +60,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var ttsReady = false
     private val prefs by lazy { getSharedPreferences("jarvis", Context.MODE_PRIVATE) }
     private val memory by lazy { AgentMemory(this) }
+    private val skills by lazy { SkillRegistry() }
     private var selectedAttachmentContext = ""
     private val bg = 0xFF050A12.toInt()
     private val panel = 0xFF0D1725.toInt()
