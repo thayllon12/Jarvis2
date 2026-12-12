@@ -1,0 +1,446 @@
+package com.thayllon.jarvis
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+import java.util.concurrent.Executors
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+
+class MainActivity : Activity(), TextToSpeech.OnInitListener {
+    companion object {
+        init {
+            try { System.loadLibrary("jarvis_core") } catch (_: Throwable) { }
+        }
+    }
+
+    private external fun nativeCoreStatus(): String
+    private external fun nativePrepareTask(task: String): String
+
+    private val worker = Executors.newSingleThreadExecutor()
+    private lateinit var messages: LinearLayout
+    private lateinit var input: EditText
+    private lateinit var scroll: ScrollView
+    private lateinit var status: TextView
+    private lateinit var tts: TextToSpeech
+    private var speech: SpeechRecognizer? = null
+    private var ttsReady = false
+    private val prefs by lazy { getSharedPreferences("jarvis", Context.MODE_PRIVATE) }
+    private val bg = 0xFF050A12.toInt()
+    private val panel = 0xFF0D1725.toInt()
+    private val cyan = 0xFF52DFFF.toInt()
+    private val white = 0xFFEAF6FF.toInt()
+    private val muted = 0xFF8BA4B8.toInt()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        tts = TextToSpeech(this, this)
+        buildInterface()
+        addMessage("Jarvis", "Sistemas iniciados. Estou pronto para receber objetivos, planejar tarefas e ajudar você a executá-las.")
+        val core = try { nativeCoreStatus() } catch (_: Throwable) { "Rust core indisponível nesta compilação" }
+        status.text = "ONLINE  •  $core"
+    }
+
+    private fun buildInterface() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            setBackgroundColor(bg)
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val brand = TextView(this).apply {
+            text = "JARVIS"; textSize = 23f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(white); letterSpacing = 0.18f
+        }
+        val version = TextView(this).apply {
+            text = "  V2"; textSize = 11f; setTextColor(cyan)
+        }
+        header.addView(brand)
+        header.addView(version)
+        header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        val settings = Button(this).apply {
+            text = "AJUSTES"; textSize = 10f; setTextColor(cyan)
+            background = rounded(0xFF10263A.toInt(), 18)
+            setOnClickListener { showSettings() }
+        }
+        header.addView(settings, LinearLayout.LayoutParams(dp(88), dp(38)))
+        root.addView(header)
+
+        val orb = OrbView(this)
+        root.addView(orb, LinearLayout.LayoutParams(-1, dp(142)))
+        status = TextView(this).apply {
+            text = "INICIALIZANDO"; textSize = 10f; gravity = Gravity.CENTER
+            setTextColor(cyan); letterSpacing = 0.12f
+        }
+        root.addView(status, LinearLayout.LayoutParams(-1, dp(24)))
+
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(actionButton("VOZ") { startVoiceInput() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) })
+        actions.addView(actionButton("LER TELA") { readScreen() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
+        actions.addView(actionButton("AUTOMAÇÃO") { openAccessibilitySettings() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(6) })
+        root.addView(actions)
+
+        scroll = ScrollView(this).apply { isFillViewport = false; clipToPadding = false }
+        messages = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(12), 0, dp(12))
+        }
+        scroll.addView(messages)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(panel, 22)
+            setPadding(dp(10), dp(5), dp(6), dp(5))
+        }
+        input = EditText(this).apply {
+            hint = "Diga o que você quer realizar..."
+            setHintTextColor(muted); setTextColor(white); textSize = 14f
+            maxLines = 3; setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = null
+        }
+        composer.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+        val send = Button(this).apply {
+            text = "ENVIAR"; textSize = 10f; setTextColor(bg)
+            background = rounded(cyan, 18)
+            setOnClickListener { submitInput() }
+        }
+        composer.addView(send, LinearLayout.LayoutParams(dp(78), dp(42)))
+        root.addView(composer, LinearLayout.LayoutParams(-1, -2))
+        setContentView(root)
+    }
+
+    private fun actionButton(label: String, action: () -> Unit) = Button(this).apply {
+        text = label; textSize = 9f; setTextColor(cyan); background = rounded(0xFF0C1B2B.toInt(), 14)
+        setOnClickListener { action() }
+    }
+
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), 0xFF1B3C55.toInt())
+    }
+
+    private fun addMessage(author: String, body: String) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(if (author == "Você") 0xFF10283A.toInt() else panel, 16)
+            setPadding(dp(13), dp(10), dp(13), dp(10))
+        }
+        val label = TextView(this).apply {
+            text = author.uppercase(Locale.ROOT); textSize = 9f; letterSpacing = 0.12f
+            setTextColor(if (author == "Você") cyan else 0xFF70DFFF.toInt())
+        }
+        val text = TextView(this).apply {
+            this.text = body; textSize = 14f; setTextColor(white); setLineSpacing(dp(3).toFloat(), 1f)
+        }
+        card.addView(label)
+        card.addView(text, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
+        messages.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(9)
+        })
+        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun submitInput() {
+        val text = input.text.toString().trim()
+        if (text.isEmpty()) return
+        input.setText("")
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
+        addMessage("Você", text)
+        val prepared = try { nativePrepareTask(text) } catch (_: Throwable) { text }
+        val local = handleLocalCommand(text)
+        if (local != null) {
+            addMessage("Jarvis", local)
+            speak(local)
+            return
+        }
+        val endpoint = prefs.getString("endpoint", "https://api.openai.com/v1") ?: ""
+        val key = Vault.read(this)
+        if (key.isBlank()) {
+            val reply = "$prepared\n\nConfigure um provedor de IA e sua chave em AJUSTES para ativar o raciocínio multimodal online."
+            addMessage("Jarvis", reply)
+            return
+        }
+        status.text = "PROCESSANDO SOLICITAÇÃO..."
+        worker.execute {
+            val answer = requestAi(endpoint, key, text)
+            runOnUiThread {
+                status.text = "ONLINE  •  PRONTO PARA NOVA TAREFA"
+                addMessage("Jarvis", answer)
+                speak(answer)
+            }
+        }
+    }
+
+    private fun handleLocalCommand(raw: String): String? {
+        val q = raw.lowercase(Locale.ROOT)
+        val packageName = when {
+            q.contains("youtube") -> "com.google.android.youtube"
+            q.contains("whatsapp") -> "com.whatsapp"
+            q.contains("chrome") || q.contains("navegador") -> "com.android.chrome"
+            q.contains("configurações") || q.contains("configuracoes") -> null
+            else -> return null
+        }
+        return try {
+            val intent = if (packageName == null) Intent(Settings.ACTION_SETTINGS) else packageManager.getLaunchIntentForPackage(packageName)
+            if (intent == null) "Não encontrei esse aplicativo instalado." else {
+                startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                "Certo. Abri o aplicativo solicitado."
+            }
+        } catch (e: Exception) { "Não consegui abrir o aplicativo: ${e.localizedMessage ?: "erro desconhecido"}" }
+    }
+
+    private fun requestAi(base: String, key: String, prompt: String): String {
+        var connection: HttpURLConnection? = null
+        return try {
+            val normalized = base.trim().trimEnd('/')
+            connection = (URL("$normalized/chat/completions").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 18000
+                readTimeout = 45000
+                doOutput = true
+                setRequestProperty("Authorization", "Bearer $key")
+                setRequestProperty("Content-Type", "application/json")
+            }
+            val system = """Você é Jarvis, um agente pessoal para Android. Responda em português brasileiro, com clareza e objetividade. Ajude a planejar objetivos complexos em etapas, identifique limitações e nunca afirme que executou ações que não executou. O aplicativo pode abrir alguns apps e futuramente executar ações acessíveis com autorização explícita. Não invente acesso ao dispositivo. Para tarefas longas, apresente um plano verificável e peça confirmação antes de ações importantes."""
+            val body = JSONObject()
+                .put("model", prefs.getString("model", "gpt-4o-mini"))
+                .put("messages", JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", system))
+                    .put(JSONObject().put("role", "user").put("content", prompt)))
+                .put("temperature", 0.4)
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val response = stream.bufferedReader().use { it.readText() }
+            if (code !in 200..299) {
+                val message = try { JSONObject(response).optJSONObject("error")?.optString("message") } catch (_: Exception) { null }
+                "O provedor retornou HTTP $code. ${message ?: response.take(300)}"
+            } else {
+                JSONObject(response).optJSONArray("choices")?.optJSONObject(0)
+                    ?.optJSONObject("message")?.optString("content")?.takeIf { it.isNotBlank() }
+                    ?: "Recebi uma resposta vazia do provedor."
+            }
+        } catch (e: Exception) {
+            "Não consegui conectar à IA. Verifique sua internet, o endereço do provedor e a chave. Detalhe: ${e.localizedMessage ?: "falha de rede"}"
+        } finally { connection?.disconnect() }
+    }
+
+    private fun showSettings() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val endpoint = EditText(this).apply {
+            hint = "https://api.openai.com/v1"
+            setSingleLine(true); setText(prefs.getString("endpoint", "https://api.openai.com/v1"))
+        }
+        val model = EditText(this).apply {
+            hint = "Modelo (ex.: gpt-4o-mini)"; setSingleLine(true)
+            setText(prefs.getString("model", "gpt-4o-mini"))
+        }
+        val key = EditText(this).apply {
+            hint = "Chave da API"; setSingleLine(true)
+            inputType = 129
+        }
+        box.addView(endpoint); box.addView(model); box.addView(key)
+        AlertDialog.Builder(this).setTitle("Provedor de inteligência")
+            .setMessage("Use um endpoint compatível com /v1/chat/completions. A chave é protegida pelo Android Keystore.")
+            .setView(box)
+            .setNegativeButton("CANCELAR", null)
+            .setPositiveButton("SALVAR") { _, _ ->
+                prefs.edit()
+                    .putString("endpoint", endpoint.text.toString().trim().ifBlank { "https://api.openai.com/v1" })
+                    .putString("model", model.text.toString().trim().ifBlank { "gpt-4o-mini" })
+                    .apply()
+                if (key.text.isNotBlank()) Vault.write(this, key.text.toString().trim())
+                addMessage("Jarvis", "Configurações salvas.")
+            }.show()
+    }
+
+    private fun startVoiceInput() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            addMessage("Jarvis", "O reconhecimento de voz não está disponível neste aparelho.")
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
+            return
+        }
+        try {
+            speech?.destroy()
+            speech = SpeechRecognizer.createSpeechRecognizer(this)
+            speech?.setRecognitionListener(object : android.speech.RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) { status.text = "OUVINDO..." }
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() { status.text = "PROCESSANDO VOZ..." }
+                override fun onError(error: Int) { status.text = "ONLINE  •  PRONTO" }
+                override fun onResults(results: Bundle?) {
+                    status.text = "ONLINE  •  PRONTO"
+                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    if (!spoken.isNullOrBlank()) { input.setText(spoken); submitInput() }
+                }
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale com o Jarvis")
+            }
+            speech?.startListening(intent)
+        } catch (_: Exception) { status.text = "FALHA NO MICROFONE" }
+    }
+
+    private fun readScreen() {
+        val screenText = JarvisAccessibilityService.instance?.readVisibleText()
+        if (screenText.isNullOrBlank()) {
+            addMessage("Jarvis", "A leitura da tela ainda não está ativa. Ative Jarvis em Acessibilidade nas configurações do Android e tente novamente.")
+        } else {
+            addMessage("Jarvis", "Conteúdo acessível na tela:\n$screenText")
+        }
+    }
+
+    private fun openAccessibilitySettings() {
+        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
+
+    private fun speak(text: String) {
+        if (ttsReady) tts.speak(text.take(1200), TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
+    }
+
+    override fun onInit(statusCode: Int) {
+        ttsReady = statusCode == TextToSpeech.SUCCESS
+        if (ttsReady) tts.language = Locale("pt", "BR")
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 41 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startVoiceInput()
+    }
+
+    override fun onDestroy() {
+        speech?.destroy()
+        tts.stop()
+        tts.shutdown()
+        worker.shutdownNow()
+        super.onDestroy()
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private inner class OrbView(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f
+            val cy = height / 2f
+            val radius = dp(47).toFloat()
+            paint.shader = RadialGradient(cx, cy, radius * 1.8f,
+                intArrayOf(0x5533D9FF, 0x2233AFFF, 0x0033AFFF), null, Shader.TileMode.CLAMP)
+            canvas.drawCircle(cx, cy, radius * 1.8f, paint)
+            paint.shader = null
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = dp(1.5f).toFloat()
+            paint.color = 0xFF236D91.toInt()
+            canvas.drawCircle(cx, cy, radius + dp(8), paint)
+            paint.color = cyan
+            paint.strokeWidth = dp(2).toFloat()
+            canvas.drawCircle(cx, cy, radius, paint)
+            paint.style = Paint.Style.FILL
+            paint.color = 0xFF123D59.toInt()
+            canvas.drawCircle(cx, cy, radius - dp(4), paint)
+            paint.color = 0xFF9BEFFF.toInt()
+            canvas.drawCircle(cx, cy, dp(9).toFloat(), paint)
+            paint.color = white
+            canvas.drawCircle(cx - dp(4), cy - dp(2), dp(1.7f).toFloat(), paint)
+            canvas.drawCircle(cx + dp(4), cy - dp(2), dp(1.7f).toFloat(), paint)
+            paint.color = cyan
+            paint.textAlign = Paint.Align.CENTER
+            paint.textSize = dp(9).toFloat()
+            paint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            canvas.drawText("PERSONAL AI CORE", cx, height - dp(8).toFloat(), paint)
+        }
+    }
+}
+
+private object Vault {
+    private const val ALIAS = "jarvis_v2_api_key"
+    private const val PREF = "encrypted_api_key"
+
+    private fun key(context: Context): SecretKey {
+        val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = store.getKey(ALIAS, null) as? SecretKey
+        if (existing != null) return existing
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(KeyGenParameterSpec.Builder(ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true)
+            .build())
+        return generator.generateKey()
+    }
+
+    fun write(context: Context, value: String) {
+        try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key(context))
+            val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+            val packed = cipher.iv + encrypted
+            context.getSharedPreferences("jarvis_secrets", Context.MODE_PRIVATE).edit()
+                .putString(PREF, Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
+        } catch (_: Exception) { }
+    }
+
+    fun read(context: Context): String {
+        return try {
+            val packed = Base64.decode(context.getSharedPreferences("jarvis_secrets", Context.MODE_PRIVATE)
+                .getString(PREF, null) ?: return "", Base64.NO_WRAP)
+            val iv = packed.copyOfRange(0, 12)
+            val data = packed.copyOfRange(12, packed.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(context), javax.crypto.spec.GCMParameterSpec(128, iv))
+            String(cipher.doFinal(data), Charsets.UTF_8)
+        } catch (_: Exception) { "" }
+    }
+}
