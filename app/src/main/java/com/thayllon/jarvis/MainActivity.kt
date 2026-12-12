@@ -60,6 +60,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var ttsReady = false
     private val prefs by lazy { getSharedPreferences("jarvis", Context.MODE_PRIVATE) }
     private val memory by lazy { AgentMemory(this) }
+    private var selectedAttachmentContext = ""
     private val bg = 0xFF050A12.toInt()
     private val panel = 0xFF0D1725.toInt()
     private val cyan = 0xFF52DFFF.toInt()
@@ -216,7 +217,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         status.text = "PROCESSANDO SOLICITAÇÃO..."
         worker.execute {
-            val answer = requestAi(endpoint, key, text)
+            val prompt = if (selectedAttachmentContext.isBlank()) text else "$text\n\nConteúdo do anexo selecionado pelo usuário:\n$selectedAttachmentContext"
+            val answer = requestAi(endpoint, key, prompt)
             runOnUiThread {
                 status.text = "ONLINE  •  PRONTO PARA NOVA TAREFA"
                 addMessage("Jarvis", answer)
@@ -228,20 +230,56 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun handleLocalCommand(raw: String): String? {
         val q = raw.lowercase(Locale.ROOT)
-        val packageName = when {
-            q.contains("youtube") -> "com.google.android.youtube"
-            q.contains("whatsapp") -> "com.whatsapp"
-            q.contains("chrome") || q.contains("navegador") -> "com.android.chrome"
-            q.contains("configurações") || q.contains("configuracoes") -> null
-            else -> return null
-        }
         return try {
-            val intent = if (packageName == null) Intent(Settings.ACTION_SETTINGS) else packageManager.getLaunchIntentForPackage(packageName)
-            if (intent == null) "Não encontrei esse aplicativo instalado." else {
-                startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                "Certo. Abri o aplicativo solicitado."
+            if (q.contains("pesquise ") || q.startsWith("pesquisar ") || q.startsWith("procure na internet ")) {
+                val query = raw.substringAfter("pesquise ", raw.substringAfter("pesquisar ", raw.substringAfter("procure na internet ", ""))).trim()
+                if (query.isBlank()) return "Diga o que você quer pesquisar."
+                skills.searchWeb(this, query)
+                return "Abri a pesquisa no navegador. Ainda não consigo ler automaticamente os resultados desta pesquisa."
             }
-        } catch (e: Exception) { "Não consegui abrir o aplicativo: ${e.localizedMessage ?: "erro desconhecido"}" }
+            if (q.contains("escolher arquivo") || q.contains("selecionar arquivo") || q.contains("abrir documento")) {
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                startActivityForResult(picker, 73)
+                return "Selecione o arquivo que deseja anexar."
+            }
+            val app = when {
+                q.contains("youtube") -> "youtube"
+                q.contains("whatsapp") -> "whatsapp"
+                q.contains("chrome") || q.contains("navegador") -> "chrome"
+                q.contains("configurações") || q.contains("configuracoes") -> "configurações"
+                else -> return null
+            }
+            if (skills.openKnownApp(this, app)) "Certo. Abri o aplicativo solicitado."
+            else "Não encontrei esse aplicativo instalado."
+        } catch (e: Exception) { "Não consegui executar a ação: ${e.localizedMessage ?: "erro desconhecido"}" }
+    }
+
+    @Deprecated("Deprecated in Android API, retained for Android 8 compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 73 || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        try {
+            val mime = contentResolver.getType(uri).orEmpty()
+            if (mime.startsWith("text/") || mime.contains("json") || mime.contains("xml")) {
+                val stream = contentResolver.openInputStream(uri) ?: return
+                val bytes = stream.use { input ->
+                    val buffer = ByteArray(128 * 1024)
+                    val count = input.read(buffer)
+                    if (count <= 0) ByteArray(0) else buffer.copyOf(count)
+                }
+                selectedAttachmentContext = String(bytes, Charsets.UTF_8).take(12000)
+                addMessage("Jarvis", "Anexo textual carregado. Agora diga o que deseja que eu faça com ele.")
+            } else {
+                selectedAttachmentContext = "Arquivo selecionado: $uri. Tipo MIME: $mime. O conteúdo binário ainda não é extraído nesta versão."
+                addMessage("Jarvis", "Arquivo selecionado. A leitura automática de PDF, imagens e documentos binários ainda será adicionada.")
+            }
+        } catch (e: Exception) {
+            addMessage("Jarvis", "Não consegui ler o anexo: ${e.localizedMessage ?: "erro"}")
+        }
     }
 
     private fun requestAi(base: String, key: String, prompt: String): String {
