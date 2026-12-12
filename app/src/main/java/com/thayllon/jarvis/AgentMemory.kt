@@ -47,10 +47,18 @@ class AgentMemory(context: Context) : SQLiteOpenHelper(context, "jarvis_memory.d
             "leia a tela" in q || "ler tela" in q -> "leitura de tela"
             else -> return
         }
-        writableDatabase.execSQL(
-            "INSERT INTO patterns(pattern, uses, last_used) VALUES(?, 1, ?) ON CONFLICT(pattern) DO UPDATE SET uses=uses+1, last_used=excluded.last_used",
-            arrayOf(pattern, System.currentTimeMillis())
-        )
+        val db = writableDatabase
+        val now = System.currentTimeMillis()
+        val statement = db.compileStatement("UPDATE patterns SET uses=uses+1, last_used=? WHERE pattern=?")
+        statement.bindLong(1, now)
+        statement.bindString(2, pattern)
+        val changed = statement.executeUpdateDelete()
+        statement.close()
+        if (changed == 0) db.insert("patterns", null, ContentValues().apply {
+            put("pattern", pattern)
+            put("uses", 1)
+            put("last_used", now)
+        })
     }
 
     fun contextForAi(): String {
