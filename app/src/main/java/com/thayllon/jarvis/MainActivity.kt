@@ -217,8 +217,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         status.text = "PROCESSANDO SOLICITAÇÃO..."
+        val attachmentContext = selectedAttachmentContext
+        selectedAttachmentContext = ""
         worker.execute {
-            val prompt = if (selectedAttachmentContext.isBlank()) text else "$text\n\nConteúdo do anexo selecionado pelo usuário:\n$selectedAttachmentContext"
+            val prompt = if (attachmentContext.isBlank()) text else "$text\n\nConteúdo do anexo selecionado pelo usuário:\n$attachmentContext"
             val answer = requestAi(endpoint, key, prompt)
             runOnUiThread {
                 status.text = "ONLINE  •  PRONTO PARA NOVA TAREFA"
@@ -230,15 +232,80 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun handleLocalCommand(raw: String): String? {
-        val q = raw.lowercase(Locale.ROOT)
+        val q = raw.trim().lowercase(Locale.ROOT)
         return try {
-            if (q.contains("pesquise ") || q.startsWith("pesquisar ") || q.startsWith("procure na internet ")) {
-                val query = raw.substringAfter("pesquise ", raw.substringAfter("pesquisar ", raw.substringAfter("procure na internet ", ""))).trim()
+            if (q == "apagar memória" || q == "apagar memoria" || q == "limpar memória" ||
+                q == "limpar memoria" || q == "apague minha memória local" || q == "apague minha memoria local") {
+                memory.clearAll()
+                return "Memória local, histórico recente e padrões de uso foram apagados deste aparelho."
+            }
+
+            if (q == "leia a tela" || q == "ler tela" || q == "o que aparece na tela") {
+                val visible = JarvisAccessibilityService.instance?.readVisibleText().orEmpty()
+                return if (visible.isBlank()) {
+                    "Não consegui ler a tela. Ative o serviço Jarvis em Configurações > Acessibilidade."
+                } else "Texto acessível na tela atual:\n$visible"
+            }
+
+            if (q.startsWith("clique em ") || q.startsWith("toque em ")) {
+                val target = raw.substringAfter(" ").trim().take(100)
+                if (target.isBlank()) return "Informe o texto exato do botão ou item."
+                val service = JarvisAccessibilityService.instance
+                    ?: return "Ative o serviço Jarvis em Acessibilidade antes de controlar a tela."
+                AlertDialog.Builder(this)
+                    .setTitle("Confirmar ação")
+                    .setMessage("Jarvis vai tentar tocar no elemento acessível:\n\n$target\n\nDeseja continuar?")
+                    .setNegativeButton("CANCELAR", null)
+                    .setPositiveButton("CONFIRMAR") { _, _ ->
+                        val done = service.clickVisibleText(target)
+                        val result = if (done) "Toque enviado para: $target" else "Não encontrei um elemento clicável com esse texto."
+                        addMessage("Jarvis", result)
+                        memory.addMessage("assistant", result)
+                    }.show()
+                return "Aguardando sua confirmação para tocar em: $target"
+            }
+
+            if (q == "voltar" || q == "pressione voltar") {
+                val service = JarvisAccessibilityService.instance
+                    ?: return "Ative o serviço Jarvis em Acessibilidade primeiro."
+                AlertDialog.Builder(this)
+                    .setTitle("Confirmar navegação")
+                    .setMessage("Deseja voltar para a tela anterior?")
+                    .setNegativeButton("CANCELAR", null)
+                    .setPositiveButton("VOLTAR") { _, _ ->
+                        val done = service.goBack()
+                        addMessage("Jarvis", if (done) "Voltei para a tela anterior." else "O Android não aceitou a ação de voltar.")
+                    }.show()
+                return "Aguardando confirmação para voltar."
+            }
+
+            if (q == "role para baixo" || q == "desça a tela" || q == "desca a tela" ||
+                q == "role para cima" || q == "suba a tela") {
+                val forward = q == "role para baixo" || q == "desça a tela" || q == "desca a tela"
+                val service = JarvisAccessibilityService.instance
+                    ?: return "Ative o serviço Jarvis em Acessibilidade primeiro."
+                AlertDialog.Builder(this)
+                    .setTitle("Confirmar rolagem")
+                    .setMessage(if (forward) "Deseja rolar a tela para baixo?" else "Deseja rolar a tela para cima?")
+                    .setNegativeButton("CANCELAR", null)
+                    .setPositiveButton("CONFIRMAR") { _, _ ->
+                        val done = service.scrollActiveWindow(forward)
+                        addMessage("Jarvis", if (done) "Rolagem executada." else "Não encontrei uma área rolável na tela.")
+                    }.show()
+                return "Aguardando confirmação para rolar a tela."
+            }
+
+            val searchPrefix = listOf("pesquise ", "pesquisar ", "procure na internet ")
+                .firstOrNull { q.startsWith(it) }
+            if (searchPrefix != null) {
+                val query = raw.trim().substring(searchPrefix.length).trim()
                 if (query.isBlank()) return "Diga o que você quer pesquisar."
                 skills.searchWeb(this, query)
-                return "Abri a pesquisa no navegador. Ainda não consigo ler automaticamente os resultados desta pesquisa."
+                return "Abri a pesquisa no navegador. A leitura e comparação automática dos resultados ainda não está conectada."
             }
-            if (q.contains("escolher arquivo") || q.contains("selecionar arquivo") || q.contains("abrir documento")) {
+
+            if (q == "escolher arquivo" || q == "selecionar arquivo" || q == "abrir documento" ||
+                q == "anexar arquivo" || q == "anexar documento") {
                 val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
@@ -246,16 +313,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 startActivityForResult(picker, 73)
                 return "Selecione o arquivo que deseja anexar."
             }
-            val app = when {
-                q.contains("youtube") -> "youtube"
-                q.contains("whatsapp") -> "whatsapp"
-                q.contains("chrome") || q.contains("navegador") -> "chrome"
-                q.contains("configurações") || q.contains("configuracoes") -> "configurações"
-                else -> return null
+
+            val appPrefix = listOf("abrir ", "abra ", "abre ", "inicie ", "iniciar ")
+                .firstOrNull { q.startsWith(it) }
+            if (appPrefix != null) {
+                var appName = raw.trim().substring(appPrefix.length).trim().trimEnd('.', '!')
+                if (appName.startsWith("o ", true) || appName.startsWith("a ", true)) appName = appName.substring(2).trim()
+                if (appName.isBlank()) return "Diga o nome do aplicativo que deseja abrir."
+                val opened = skills.openKnownApp(this, appName) || skills.openInstalledAppByLabel(this, appName)
+                return if (opened) "O Android confirmou a abertura de $appName." else "Não encontrei um aplicativo instalado com o nome exato: $appName."
             }
-            if (skills.openKnownApp(this, app)) "Certo. Abri o aplicativo solicitado."
-            else "Não encontrei esse aplicativo instalado."
-        } catch (e: Exception) { "Não consegui executar a ação: ${e.localizedMessage ?: "erro desconhecido"}" }
+            null
+        } catch (e: Exception) {
+            "Não consegui executar a ação: ${e.localizedMessage ?: "erro desconhecido"}"
+        }
     }
 
     @Deprecated("Deprecated in Android API, retained for Android 8 compatibility")
@@ -268,9 +339,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (mime.startsWith("text/") || mime.contains("json") || mime.contains("xml")) {
                 val stream = contentResolver.openInputStream(uri) ?: return
                 val bytes = stream.use { input ->
-                    val buffer = ByteArray(128 * 1024)
-                    val count = input.read(buffer)
-                    if (count <= 0) ByteArray(0) else buffer.copyOf(count)
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(4096)
+                    var total = 0
+                    while (total < 64 * 1024) {
+                        val count = input.read(buffer, 0, minOf(buffer.size, 64 * 1024 - total))
+                        if (count <= 0) break
+                        output.write(buffer, 0, count)
+                        total += count
+                    }
+                    output.toByteArray()
                 }
                 selectedAttachmentContext = String(bytes, Charsets.UTF_8).take(12000)
                 addMessage("Jarvis", "Anexo textual carregado. Agora diga o que deseja que eu faça com ele.")
