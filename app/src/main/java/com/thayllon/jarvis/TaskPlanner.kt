@@ -14,17 +14,18 @@ data class JarvisStep(
 data class JarvisPlan(val goal: String, val steps: List<JarvisStep>)
 
 object TaskPlanner {
-    private val allowedSkills = setOf("open_app", "read_screen", "web_search", "speak")
+    private val allowedSkills = setOf("open_app", "read_screen", "web_search", "speak", "device_settings")
 
     fun buildPrompt(userGoal: String): String = """
         Converta o objetivo abaixo em um plano executável para o Jarvis Android.
         Responda SOMENTE com JSON válido, sem markdown ou explicações.
-        Formato: {"goal":"...","steps":[{"title":"...","skill":"open_app|read_screen|web_search|speak","input":"...","confirm":true}]}
+        Formato: {"goal":"...","steps":[{"title":"...","skill":"open_app|read_screen|web_search|speak|device_settings","input":"...","confirm":true}]}
         Limites: 1 a 8 etapas, ordem lógica, títulos curtos.
         open_app: input deve ser o nome exato do aplicativo instalado.
         read_screen: input deve ser vazio.
         web_search: input deve ser a consulta de pesquisa.
         speak: input deve ser o texto a falar.
+        device_settings: input deve ser uma destas categorias: wifi, bluetooth, som, tela, bateria, aplicativos, acessibilidade, armazenamento, segurança ou geral.
         Nunca crie etapas para enviar mensagens, comprar, pagar, apagar arquivos, alterar contas, digitar senhas, contornar segurança ou controlar jogos.
         Se o objetivo exigir uma capacidade que não esteja na lista, não invente uma skill; responda {"goal":"...","steps":[]} .
         Objetivo do usuário: ${JSONObject.quote(userGoal.take(1200))}
@@ -52,7 +53,7 @@ object TaskPlanner {
                 val title = item.optString("title").trim()
                 val input = item.optString("input").trim()
                 if (title.isBlank() || input.length > 500) return null
-                if ((skill == "open_app" || skill == "web_search" || skill == "speak") && input.isBlank()) return null
+                if ((skill == "open_app" || skill == "web_search" || skill == "speak" || skill == "device_settings") && input.isBlank()) return null
                 steps.add(
                     JarvisStep(
                         id = i + 1,
