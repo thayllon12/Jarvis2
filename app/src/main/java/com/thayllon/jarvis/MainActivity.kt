@@ -11,6 +11,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Canvas
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
@@ -541,7 +543,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
-        private fun openAttachmentPicker() {
+        private fun decodeImageForOcr(uri: Uri): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.RGB_565 }
+        return contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+    }
+
+    private fun openAttachmentPicker() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
@@ -587,7 +599,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         if (mime.startsWith("image/")) {
             try {
-                val image = InputImage.fromFilePath(this, uri)
+                val bitmap = decodeImageForOcr(uri) ?: throw IllegalArgumentException("Imagem inválida")
+                val image = InputImage.fromBitmap(bitmap, 0)
                 val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                 recognizer.process(image).addOnSuccessListener { result ->
                     val extracted = result.text.take(20000)
@@ -595,10 +608,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     addMessage("Jarvis", if (extracted.isBlank()) "Não encontrei texto legível nessa imagem." else "Imagem analisada por OCR. Extraí " + extracted.length + " caracteres. Agora pergunte sobre ela.")
                     status.text = "ONLINE  •  PRONTO"
                     recognizer.close()
+                    bitmap.recycle()
                 }.addOnFailureListener { error ->
                     status.text = "ONLINE  •  PRONTO"
                     addMessage("Jarvis", "Falha no OCR: " + (error.localizedMessage ?: "não foi possível reconhecer o texto") + ".")
                     recognizer.close()
+                    bitmap.recycle()
                 }
             } catch (e: Exception) {
                 status.text = "ONLINE  •  PRONTO"
