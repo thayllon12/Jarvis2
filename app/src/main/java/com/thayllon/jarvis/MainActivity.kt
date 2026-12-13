@@ -23,6 +23,8 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.ArrayAdapter
+import android.widget.Spinner
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -398,32 +400,67 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showSettings() {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        val provider = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                ProviderCatalog.profiles.map { it.label }
+            )
+        }
         val endpoint = EditText(this).apply {
             hint = "https://api.openai.com/v1"
-            setSingleLine(true); setText(prefs.getString("endpoint", "https://api.openai.com/v1"))
+            setSingleLine(true)
+            setText(prefs.getString("endpoint", "https://api.openai.com/v1"))
         }
         val model = EditText(this).apply {
-            hint = "Modelo (ex.: gpt-4o-mini)"; setSingleLine(true)
+            hint = "Nome exato do modelo"
+            setSingleLine(true)
             setText(prefs.getString("model", "gpt-4o-mini"))
         }
         val key = EditText(this).apply {
-            hint = "Chave da API"; setSingleLine(true)
+            hint = "Chave da API"
+            setSingleLine(true)
             inputType = 129
         }
-        box.addView(endpoint); box.addView(model); box.addView(key)
-        AlertDialog.Builder(this).setTitle("Provedor de inteligência")
-            .setMessage("Use um endpoint compatível com /v1/chat/completions. A chave é protegida pelo Android Keystore.")
+        provider.setSelection(ProviderCatalog.matching(endpoint.text.toString()))
+        provider.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val selected = ProviderCatalog.profiles[position]
+                if (selected.endpoint.isNotBlank()) {
+                    endpoint.setText(selected.endpoint)
+                    model.setText(selected.defaultModel)
+                }
+            }
+        }
+        box.addView(provider, LinearLayout.LayoutParams(-1, dp(48)))
+        box.addView(endpoint)
+        box.addView(model)
+        box.addView(key)
+        AlertDialog.Builder(this)
+            .setTitle("Provedor de inteligência")
+            .setMessage("Escolha um provedor compatível com a API OpenAI Chat Completions ou informe seu próprio endpoint HTTPS. A chave fica protegida pelo Android Keystore.")
             .setView(box)
             .setNegativeButton("CANCELAR", null)
             .setPositiveButton("SALVAR") { _, _ ->
+                val base = endpoint.text.toString().trim().trimEnd('/')
+                val parsed = try { Uri.parse(base) } catch (_: Exception) { null }
+                if (parsed?.scheme != "https" || parsed.host.isNullOrBlank()) {
+                    addMessage("Jarvis", "Endpoint inválido. Use um endereço HTTPS válido para proteger sua chave.")
+                    return@setPositiveButton
+                }
                 prefs.edit()
-                    .putString("endpoint", endpoint.text.toString().trim().ifBlank { "https://api.openai.com/v1" })
+                    .putString("endpoint", base)
                     .putString("model", model.text.toString().trim().ifBlank { "gpt-4o-mini" })
                     .apply()
                 if (key.text.isNotBlank()) Vault.write(this, key.text.toString().trim())
-                addMessage("Jarvis", "Configurações salvas.")
-            }.show()
+                addMessage("Jarvis", "Provedor salvo: ${ProviderCatalog.profiles[provider.selectedItemPosition].label}.")
+            }
+            .show()
     }
 
     private fun startVoiceInput() {
