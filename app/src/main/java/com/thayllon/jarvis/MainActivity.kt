@@ -231,6 +231,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         val endpoint = prefs.getString("endpoint", "https://api.openai.com/v1") ?: ""
         val key = Vault.read(this)
+        if (isWebResearchRequest(text)) {
+            val query = webResearchQuery(text)
+            if (query.isBlank()) {
+                addMessage("Jarvis", "Diga o tema que deseja pesquisar.")
+                return
+            }
+            status.text = "PESQUISANDO NA WEB..."
+            worker.execute {
+                val results = WebResearch.search(query)
+                runOnUiThread {
+                    status.text = "ONLINE  •  PRONTO"
+                    addMessage("Jarvis", results)
+                    memory.addMessage("assistant", results)
+                    if (key.isNotBlank()) {
+                        val summary = requestAi(endpoint, key, "Resuma os resultados desta pesquisa, separando fatos confirmados de pontos incertos:\n\n" + results)
+                        runOnUiThread {
+                            addMessage("Jarvis", summary)
+                            memory.addMessage("assistant", summary)
+                        }
+                    }
+                }
+            }
+            return
+        }
         if (isPlanRequest(text)) {
             if (key.isBlank()) {
                 addMessage("Jarvis", "Configure um provedor em AJUSTES para planejar e executar tarefas.")
@@ -266,6 +290,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 speak(answer)
             }
         }
+    }
+
+    private fun isWebResearchRequest(text: String): Boolean {
+        val q = text.trim().lowercase(Locale.ROOT).replace(Regex("^jarvis[, ]+"), "")
+        return listOf("pesquise ", "pesquisar ", "pesquise na web ", "pesquise na internet ",
+            "busque na web ", "busque na internet ", "procure na internet ").any { q.startsWith(it) }
+    }
+
+    private fun webResearchQuery(text: String): String {
+        return text.trim().replace(Regex("(?i)^jarvis[, ]+"), "")
+            .replace(Regex("(?i)^(pesquise na web|pesquise na internet|pesquise|pesquisar|busque na web|busque na internet|procure na internet)\\s*"), "")
+            .trim().take(240)
     }
 
     private fun isPlanRequest(text: String): Boolean {
