@@ -14,6 +14,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -213,6 +215,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         val endpoint = prefs.getString("endpoint", "https://api.openai.com/v1") ?: ""
         val key = Vault.read(this)
+        if (isPlanRequest(text)) {
+            if (key.isBlank()) {
+                addMessage("Jarvis", "Configure um provedor em AJUSTES para planejar e executar tarefas.")
+                return
+            }
+            status.text = "PLANEJANDO ETAPAS..."
+            worker.execute {
+                val plan = TaskPlanner.parsePlan(requestAi(endpoint, key, TaskPlanner.buildPrompt(text)))
+                runOnUiThread {
+                    status.text = "ONLINE  •  PRONTO"
+                    if (plan == null) {
+                        addMessage("Jarvis", "Não consegui criar um plano válido com as skills disponíveis.")
+                    } else showPlanConfirmation(plan)
+                }
+            }
+            return
+        }
         if (key.isBlank()) {
             val reply = "$prepared\n\nConfigure um provedor de IA e sua chave em AJUSTES para ativar o raciocínio multimodal online."
             addMessage("Jarvis", reply)
@@ -231,6 +250,90 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 speak(answer)
             }
         }
+    }
+
+    private fun isPlanRequest(text: String): Boolean {
+        val q = text.trim().lowercase(Locale.ROOT)
+        return listOf("execute para mim", "faça por mim", "faca por mim",
+            "planeje e execute", "organize e execute", "execute este plano",
+            "realize estas tarefas").any { q.startsWith(it) }
+    }
+
+    private fun showPlanConfirmation(plan: JarvisPlan) {
+        val details = buildString {
+            append(plan.goal).append("\n\n")
+            plan.steps.forEach {
+                append(it.id).append(". ").append(it.title).append("\n")
+                append("   ").append(it.skill)
+                if (it.input.isNotBlank()) append(" — ").append(it.input)
+                append("\n")
+            }
+            append("\nAs ações serão executadas somente após sua autorização. O Jarvis distinguirá tentativas de resultados verificados.")
+        }
+        AlertDialog.Builder(this).setTitle("Plano de execução").setMessage(details)
+            .setNegativeButton("CANCELAR", null)
+            .setPositiveButton("AUTORIZAR") { _, _ -> executePlan(plan) }.show()
+    }
+
+    private fun executePlan(plan: JarvisPlan) {
+        val runtime = AgentRuntime(plan)
+        addMessage("Jarvis", "Plano autorizado: \${plan.goal}")
+        memory.addMessage("assistant", "Plano autorizado: \${plan.goal}")
+        runPlanStep(runtime, 0)
+    }
+
+    private fun runPlanStep(runtime: AgentRuntime, index: Int) {
+        val steps = runtime.snapshot()
+        if (index >= steps.size) {
+            val report = runtime.report()
+            val summary = if (runtime.isComplete()) "Plano concluído e verificado.\n$report"
+                else "Plano encerrado; confira as etapas tentadas ou não verificadas.\n$report"
+            addMessage("Jarvis", summary)
+            memory.addMessage("assistant", summary)
+            status.text = "ONLINE  •  PRONTO"
+            return
+        }
+        val step = steps[index].step
+        if (!runtime.begin(step.id, true)) {
+            runtime.verify(step.id, false, "Etapa bloqueada.")
+            runPlanStep(runtime, index + 1)
+            return
+        }
+        status.text = "EXECUTANDO \${step.id}/\${steps.size}"
+        var success = false
+        var verified = false
+        var evidence = "Skill não executada."
+        try {
+            when (step.skill) {
+                "open_app" -> {
+                    success = skills.openKnownApp(this, step.input) || skills.openInstalledAppByLabel(this, step.input)
+                    evidence = if (success) "Android aceitou o Intent; a tela do aplicativo não foi confirmada."
+                        else "Aplicativo com nome exato não localizado."
+                }
+                "web_search" -> {
+                    skills.searchWeb(this, step.input)
+                    success = true
+                    evidence = "Pesquisa enviada ao navegador; resultados não foram lidos."
+                }
+                "read_screen" -> {
+                    val visible = JarvisAccessibilityService.instance?.readVisibleText().orEmpty()
+                    success = visible.isNotBlank()
+                    verified = success
+                    evidence = if (success) "Texto acessível lido: \${visible.take(240)}" else "Nenhum texto acessível na tela."
+                }
+                "speak" -> {
+                    speak(step.input)
+                    success = ttsReady
+                    evidence = if (success) "Texto enviado ao mecanismo TTS; reprodução não confirmada." else "Mecanismo TTS indisponível."
+                }
+            }
+        } catch (e: Exception) {
+            evidence = e.localizedMessage ?: "Falha na execução."
+        }
+        runtime.verify(step.id, success, evidence, verified)
+        val state = if (verified) "VERIFICADO" else if (success) "TENTADO" else "FALHOU"
+        addMessage("Jarvis", "\${step.id}. \${step.title}: $state")
+        Handler(Looper.getMainLooper()).postDelayed({ runPlanStep(runtime, index + 1) }, 900)
     }
 
     private fun handleLocalCommand(raw: String): String? {
