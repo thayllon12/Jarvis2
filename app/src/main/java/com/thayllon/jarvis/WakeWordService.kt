@@ -82,7 +82,13 @@ class WakeWordService : Service() {
         handler.postDelayed({
             if (!active) return@postDelayed
             try {
-                if (!SpeechRecognizer.isRecognitionAvailable(this)) return@postDelayed
+                if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                    active = false
+                    getSharedPreferences("jarvis", MODE_PRIVATE).edit().putBoolean("wake_word_enabled", false).apply()
+                    stopForeground(true)
+                    stopSelf()
+                    return@postDelayed
+                }
                 recognizer?.destroy()
                 recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
                     setRecognitionListener(object : RecognitionListener {
