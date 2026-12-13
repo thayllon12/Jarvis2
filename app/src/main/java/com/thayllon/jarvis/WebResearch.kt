@@ -22,7 +22,7 @@ object WebResearch {
                 val title = anchor.text().take(180)
                 val rawHref = anchor.attr("href")
                 val resolved = try {
-                    val parsed = URL(rawHref)
+                    val parsed = URL(URL("https://duckduckgo.com"), rawHref)
                     if (parsed.host.contains("duckduckgo.com")) {
                         val target = parsed.toURI().rawQuery.orEmpty().split("&")
                             .firstOrNull { it.startsWith("uddg=") }?.substringAfter("uddg=")
