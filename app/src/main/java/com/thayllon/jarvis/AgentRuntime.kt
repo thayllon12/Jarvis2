@@ -1,6 +1,6 @@
 package com.thayllon.jarvis
 
-enum class StepState { WAITING, NEEDS_CONFIRMATION, RUNNING, VERIFIED, FAILED }
+enum class StepState { WAITING, NEEDS_CONFIRMATION, RUNNING, VERIFIED, ATTEMPTED, FAILED }
 
 data class RuntimeStep(val step: JarvisStep, var state: StepState = StepState.WAITING, var evidence: String = "")
 
@@ -19,20 +19,20 @@ class AgentRuntime(plan: JarvisPlan) {
             item.state = StepState.NEEDS_CONFIRMATION
             return false
         }
-        if (steps.takeWhile { it.step.id != stepId }.any { it.state != StepState.VERIFIED }) return false
+        if (steps.takeWhile { it.step.id != stepId }.any { it.state != StepState.VERIFIED && it.state != StepState.ATTEMPTED }) return false
         item.state = StepState.RUNNING
         return true
     }
 
     @Synchronized
-    fun verify(stepId: Int, success: Boolean, evidence: String): Boolean {
+    fun verify(stepId: Int, success: Boolean, evidence: String, verified: Boolean = true): Boolean {
         val item = steps.firstOrNull { it.step.id == stepId } ?: return false
         if (item.state != StepState.RUNNING || evidence.isBlank()) {
             item.state = StepState.FAILED
             item.evidence = "Sem evidência suficiente para confirmar."
             return false
         }
-        item.state = if (success) StepState.VERIFIED else StepState.FAILED
+        item.state = when { !success -> StepState.FAILED; verified -> StepState.VERIFIED; else -> StepState.ATTEMPTED }
         item.evidence = evidence.take(500)
         return success
     }
