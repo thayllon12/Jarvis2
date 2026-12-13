@@ -277,8 +277,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun executePlan(plan: JarvisPlan) {
         val runtime = AgentRuntime(plan)
-        addMessage("Jarvis", "Plano autorizado: \${plan.goal}")
-        memory.addMessage("assistant", "Plano autorizado: \${plan.goal}")
+        addMessage("Jarvis", "Plano autorizado: ${plan.goal}")
+        memory.addMessage("assistant", "Plano autorizado: ${plan.goal}")
         runPlanStep(runtime, 0)
     }
 
@@ -299,7 +299,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             runPlanStep(runtime, index + 1)
             return
         }
-        status.text = "EXECUTANDO \${step.id}/\${steps.size}"
+        status.text = "EXECUTANDO ${step.id}/${steps.size}"
         var success = false
         var verified = false
         var evidence = "Skill não executada."
@@ -319,7 +319,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val visible = JarvisAccessibilityService.instance?.readVisibleText().orEmpty()
                     success = visible.isNotBlank()
                     verified = success
-                    evidence = if (success) "Texto acessível lido: \${visible.take(240)}" else "Nenhum texto acessível na tela."
+                    evidence = if (success) "Texto acessível lido: ${visible.take(240)}" else "Nenhum texto acessível na tela."
                 }
                 "speak" -> {
                     speak(step.input)
@@ -332,7 +332,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         runtime.verify(step.id, success, evidence, verified)
         val state = if (verified) "VERIFICADO" else if (success) "TENTADO" else "FALHOU"
-        addMessage("Jarvis", "\${step.id}. \${step.title}: $state")
+        addMessage("Jarvis", "${step.id}. ${step.title}: $state")
         Handler(Looper.getMainLooper()).postDelayed({ runPlanStep(runtime, index + 1) }, 900)
     }
 
@@ -353,7 +353,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
 
             if (q.startsWith("clique em ") || q.startsWith("toque em ")) {
-                val target = raw.substringAfter(" ").trim().take(100)
+                val target = raw.trim().removePrefix("clique em ").removePrefix("toque em ").trim().take(100)
                 if (target.isBlank()) return "Informe o texto exato do botão ou item."
                 val service = JarvisAccessibilityService.instance
                     ?: return "Ative o serviço Jarvis em Acessibilidade antes de controlar a tela."
@@ -536,16 +536,12 @@ ${memory.contextForAi()}"""
             inputType = 129
         }
         provider.setSelection(ProviderCatalog.matching(endpoint.text.toString()))
-        var ignoreInitialProviderSelection = true
         provider.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                if (ignoreInitialProviderSelection) {
-                    ignoreInitialProviderSelection = false
-                    return
-                }
                 val selected = ProviderCatalog.profiles[position]
-                if (selected.endpoint.isNotBlank()) {
+                if (selected.endpoint.isNotBlank() &&
+                    !selected.endpoint.equals(endpoint.text.toString().trimEnd('/'), ignoreCase = true)) {
                     endpoint.setText(selected.endpoint)
                     model.setText(selected.defaultModel)
                 }
