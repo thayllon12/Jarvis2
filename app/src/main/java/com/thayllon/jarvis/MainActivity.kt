@@ -2,6 +2,10 @@ package com.thayllon.jarvis
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityManager
+import android.os.BatteryManager
+import android.content.IntentFilter
+import android.os.Build
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
@@ -253,7 +257,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun isPlanRequest(text: String): Boolean {
-        val q = text.trim().lowercase(Locale.ROOT)
+        val q = text.trim().lowercase(Locale.ROOT).replace(Regex("^jarvis[, ]+"), "")
         return listOf("execute para mim", "faça por mim", "faca por mim",
             "planeje e execute", "organize e execute", "execute este plano",
             "realize estas tarefas").any { q.startsWith(it) }
@@ -315,6 +319,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     success = true
                     evidence = "Pesquisa enviada ao navegador; resultados não foram lidos."
                 }
+                "device_settings" -> {
+                    success = skills.openDeviceSettings(this, step.input)
+                    evidence = if (success) "Tela de configurações solicitada ao Android." else "Categoria de configurações não reconhecida."
+                }
                 "read_screen" -> {
                     val visible = JarvisAccessibilityService.instance?.readVisibleText().orEmpty()
                     success = visible.isNotBlank()
@@ -336,6 +344,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         Handler(Looper.getMainLooper()).postDelayed({ runPlanStep(runtime, index + 1) }, 900)
     }
 
+    private fun deviceStatusReport(): String {
+        val activityManager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        val memoryInfo = ActivityManager.MemoryInfo()
+        activityManager.getMemoryInfo(memoryInfo)
+        val totalRamMb = memoryInfo.totalMem / (1024L * 1024L)
+        val availableRamMb = memoryInfo.availMem / (1024L * 1024L)
+        val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val batteryPercent = if (level >= 0 && scale > 0) "${level * 100 / scale}%" else "indisponível"
+        val now = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(java.util.Date())
+        return buildString {
+            append("DIAGNÓSTICO DO APARELHO\n")
+            append("Fabricante: ${Build.MANUFACTURER}\n")
+            append("Modelo: ${Build.MODEL}\n")
+            append("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n")
+            append("Memória RAM: ${totalRamMb} MB total, ${availableRamMb} MB disponíveis\n")
+            append("Bateria: $batteryPercent\n")
+            append("Data/hora: $now\n")
+            append("Serviço de acessibilidade: ${if (JarvisAccessibilityService.instance != null) "ativo" else "inativo"}\n")
+            append("Reconhecimento de voz: ${if (SpeechRecognizer.isRecognitionAvailable(this@MainActivity)) "disponível" else "indisponível"}")
+        }
+    }
+
     private fun handleLocalCommand(raw: String): String? {
         val q = raw.trim().lowercase(Locale.ROOT)
         return try {
@@ -343,6 +375,33 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 q == "limpar memoria" || q == "apague minha memória local" || q == "apague minha memoria local") {
                 memory.clearAll()
                 return "Memória local, histórico recente e padrões de uso foram apagados deste aparelho."
+            }
+
+            if (q in setOf("minha memória", "minha memoria", "o que você lembra", "o que voce lembra",
+                    "padrões aprendidos", "padroes aprendidos", "meus padrões", "meus padroes")) {
+                val context = memory.contextForAi()
+                return if (context.isBlank()) "Ainda não há memórias ou padrões registrados."
+                    else "MEMÓRIA LOCAL DO JARVIS\n\n$context"
+            }
+
+            if (q in setOf("status do aparelho", "informações do aparelho", "informacoes do aparelho",
+                    "diagnóstico do aparelho", "diagnostico do aparelho", "status do sistema")) {
+                return deviceStatusReport()
+            }
+
+            if (q in setOf("bateria", "nível da bateria", "nivel da bateria", "quanto de bateria tenho")) {
+                val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+                val percent = if (level >= 0 && scale > 0) (level * 100 / scale) else -1
+                val plugged = battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+                return if (percent >= 0) "Bateria: $percent%. ${if (plugged != 0) "O aparelho está conectado à energia." else "O aparelho não está conectado à energia."}"
+                    else "Não consegui consultar o nível da bateria."
+            }
+
+            if (q in setOf("que horas são", "que horas sao", "horário", "horario", "data de hoje", "qual a data", "que dia é hoje", "que dia e hoje")) {
+                val now = java.text.SimpleDateFormat("EEEE, dd 'de' MMMM 'de' yyyy 'às' HH:mm", Locale("pt", "BR")).format(java.util.Date())
+                return "Agora são $now."
             }
 
             if (q == "leia a tela" || q == "ler tela" || q == "o que aparece na tela") {
@@ -353,7 +412,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
 
             if (q.startsWith("clique em ") || q.startsWith("toque em ")) {
-                val target = raw.trim().removePrefix("clique em ").removePrefix("toque em ").trim().take(100)
+                val target = raw.trim().replaceFirst(Regex("(?i)^(clique em|toque em)\\s+"), "").trim().take(100)
                 if (target.isBlank()) return "Informe o texto exato do botão ou item."
                 val service = JarvisAccessibilityService.instance
                     ?: return "Ative o serviço Jarvis em Acessibilidade antes de controlar a tela."
