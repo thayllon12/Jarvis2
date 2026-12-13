@@ -31,6 +31,21 @@ class SkillRegistry {
         return true
     }
 
+    fun openInstalledAppByLabel(context: Context, requestedName: String): Boolean {
+        val name = requestedName.trim()
+        if (name.isBlank() || name.length > 80) return false
+        val manager = context.packageManager
+        val matches = manager.getInstalledApplications(0).filter { info ->
+            val label = info.loadLabel(manager).toString()
+            label.equals(name, ignoreCase = true) && manager.getLaunchIntentForPackage(info.packageName) != null
+        }
+        if (matches.size != 1) return false
+        val launch = manager.getLaunchIntentForPackage(matches.first().packageName) ?: return false
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(launch)
+        return true
+    }
+
     fun searchWeb(context: Context, query: String) {
         val uri = Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))
         context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
