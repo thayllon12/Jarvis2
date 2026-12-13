@@ -25,6 +25,27 @@ class JarvisAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
 
+    fun goBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
+
+    fun scrollActiveWindow(forward: Boolean): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        val result = scrollFirstScrollable(root, action)
+        root.recycle()
+        return result
+    }
+
+    private fun scrollFirstScrollable(node: AccessibilityNodeInfo, action: Int): Boolean {
+        if (node.isScrollable && node.isEnabled && node.performAction(action)) return true
+        for (index in 0 until node.childCount) {
+            val child = node.getChild(index) ?: continue
+            val performed = scrollFirstScrollable(child, action)
+            child.recycle()
+            if (performed) return true
+        }
+        return false
+    }
+
     fun readVisibleText(maxChars: Int = 3500): String {
         val root = rootInActiveWindow ?: return ""
         val output = StringBuilder()
@@ -52,17 +73,19 @@ class JarvisAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return false
         val matches = root.findAccessibilityNodeInfosByText(target)
         var clicked = false
-        for (node in matches) {
-            var candidate: AccessibilityNodeInfo? = node
+        for (match in matches) {
+            var candidate: AccessibilityNodeInfo? = AccessibilityNodeInfo.obtain(match)
             while (candidate != null) {
                 if (candidate.isClickable && candidate.isEnabled) {
                     clicked = candidate.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    candidate.recycle()
                     break
                 }
                 val parent = candidate.parent
-                if (candidate !== node) candidate.recycle()
+                candidate.recycle()
                 candidate = parent
             }
+            match.recycle()
             if (clicked) break
         }
         root.recycle()
