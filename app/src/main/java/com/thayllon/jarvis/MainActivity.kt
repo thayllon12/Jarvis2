@@ -240,16 +240,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             status.text = "PESQUISANDO NA WEB..."
             worker.execute {
                 val results = WebResearch.search(query)
+                val summary = if (key.isNotBlank() && results.startsWith("RESULTADOS DA PESQUISA:")) {
+                    requestAi(endpoint, key, "Resuma os resultados desta pesquisa, separando fatos confirmados de pontos incertos:\n\n" + results)
+                } else ""
                 runOnUiThread {
                     status.text = "ONLINE  •  PRONTO"
                     addMessage("Jarvis", results)
                     memory.addMessage("assistant", results)
-                    if (key.isNotBlank()) {
-                        val summary = requestAi(endpoint, key, "Resuma os resultados desta pesquisa, separando fatos confirmados de pontos incertos:\n\n" + results)
-                        runOnUiThread {
-                            addMessage("Jarvis", summary)
-                            memory.addMessage("assistant", summary)
-                        }
+                    if (summary.isNotBlank()) {
+                        addMessage("Jarvis", summary)
+                        memory.addMessage("assistant", summary)
                     }
                 }
             }
