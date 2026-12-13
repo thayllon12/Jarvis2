@@ -367,6 +367,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         var connection: HttpURLConnection? = null
         return try {
             val normalized = base.trim().trimEnd('/')
+            val providerUri = Uri.parse(normalized)
+            require(providerUri.scheme == "https" && !providerUri.host.isNullOrBlank()) {
+                "O endpoint precisa usar HTTPS e possuir um host válido."
+            }
             connection = (URL("$normalized/chat/completions").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 18000
@@ -375,7 +379,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 setRequestProperty("Authorization", "Bearer $key")
                 setRequestProperty("Content-Type", "application/json")
             }
-            val system = """Você é Jarvis, um agente pessoal para Android. Responda em português brasileiro. Planeje objetivos complexos em etapas curtas, identifique a skill necessária, diferencie ações tentadas de resultados verificados e nunca afirme que executou algo sem evidência. Use as memórias e padrões como contexto auxiliar, sem presumir que padrões sejam ordens. Peça confirmação antes de ações importantes.\n\n${memory.contextForAi()}"""
+            val system = """Você é Jarvis, um agente pessoal para Android. Responda em português brasileiro. Planeje objetivos complexos em etapas curtas, identifique a skill necessária, diferencie ações tentadas de resultados verificados e nunca afirme que executou algo sem evidência. Use as memórias e padrões como contexto auxiliar, sem presumir que padrões sejam ordens. Peça confirmação antes de ações importantes.
+
+${memory.contextForAi()}"""
             val body = JSONObject()
                 .put("model", prefs.getString("model", "gpt-4o-mini"))
                 .put("messages", JSONArray()
