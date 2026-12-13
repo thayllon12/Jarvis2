@@ -24,6 +24,12 @@ import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.text.PDFTextStripper
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -153,6 +159,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             background = null
         }
         composer.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+        val attach = Button(this).apply {
+            text = "+"; textSize = 22f; setTextColor(cyan)
+            background = rounded(0xFF10263A.toInt(), 16)
+            setOnClickListener { openAttachmentPicker() }
+        }
+        composer.addView(attach, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(5) })
         val send = Button(this).apply {
             text = "ENVIAR"; textSize = 10f; setTextColor(bg)
             background = rounded(cyan, 18)
@@ -493,36 +505,99 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+        private fun openAttachmentPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/plain", "application/json", "application/xml", "application/pdf", "image/jpeg", "image/png", "image/webp"))
+        }
+        startActivityForResult(intent, 73)
+    }
+
     @Deprecated("Deprecated in Android API, retained for Android 8 compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != 73 || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
-        try {
-            val mime = contentResolver.getType(uri).orEmpty()
-            if (mime.startsWith("text/") || mime.contains("json") || mime.contains("xml")) {
-                val stream = contentResolver.openInputStream(uri) ?: return
-                val bytes = stream.use { input ->
-                    val output = java.io.ByteArrayOutputStream()
-                    val buffer = ByteArray(4096)
-                    var total = 0
-                    while (total < 64 * 1024) {
-                        val count = input.read(buffer, 0, minOf(buffer.size, 64 * 1024 - total))
-                        if (count <= 0) break
-                        output.write(buffer, 0, count)
-                        total += count
-                    }
-                    output.toByteArray()
+        val mime = contentResolver.getType(uri).orEmpty()
+        status.text = "LENDO ANEXO..."
+        if (mime == "application/pdf" || uri.toString().lowercase().endsWith(".pdf")) {
+            worker.execute {
+                val extracted = try {
+                    PDFBoxResourceLoader.init(applicationContext)
+                    contentResolver.openInputStream(uri)?.use { stream ->
+                        PDDocument.load(stream).use { document ->
+                            val stripper = PDFTextStripper().apply {
+                                startPage = 1
+                                endPage = minOf(document.numberOfPages, 20)
+                            }
+                            stripper.getText(document).take(30000)
+                        }
+                    }.orEmpty()
+                } catch (e: Exception) {
+                    "Falha ao extrair PDF: " + (e.localizedMessage ?: "arquivo inválido")
                 }
-                selectedAttachmentContext = String(bytes, Charsets.UTF_8).take(12000)
-                addMessage("Jarvis", "Anexo textual carregado. Agora diga o que deseja que eu faça com ele.")
-            } else {
-                selectedAttachmentContext = "Arquivo selecionado: $uri. Tipo MIME: $mime. O conteúdo binário ainda não é extraído nesta versão."
-                addMessage("Jarvis", "Arquivo selecionado. A leitura automática de PDF, imagens e documentos binários ainda será adicionada.")
+                runOnUiThread {
+                    status.text = "ONLINE  •  PRONTO"
+                    if (extracted.isBlank()) {
+                        addMessage("Jarvis", "Não encontrei texto extraível nesse PDF. Se for digitalizado, envie as páginas como imagens para OCR.")
+                    } else {
+                        selectedAttachmentContext = "Texto extraído do PDF (até 20 páginas):\n" + extracted
+                        addMessage("Jarvis", "PDF lido. Extraí " + extracted.length + " caracteres. Agora pergunte sobre o documento.")
+                    }
+                }
             }
-        } catch (e: Exception) {
-            addMessage("Jarvis", "Não consegui ler o anexo: ${e.localizedMessage ?: "erro"}")
+            return
         }
+        if (mime.startsWith("image/")) {
+            try {
+                val image = InputImage.fromFilePath(this, uri)
+                val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                recognizer.process(image).addOnSuccessListener { result ->
+                    val extracted = result.text.take(20000)
+                    selectedAttachmentContext = "Texto reconhecido por OCR na imagem:\n" + extracted
+                    addMessage("Jarvis", if (extracted.isBlank()) "Não encontrei texto legível nessa imagem." else "Imagem analisada por OCR. Extraí " + extracted.length + " caracteres. Agora pergunte sobre ela.")
+                    status.text = "ONLINE  •  PRONTO"
+                    recognizer.close()
+                }.addOnFailureListener { error ->
+                    status.text = "ONLINE  •  PRONTO"
+                    addMessage("Jarvis", "Falha no OCR: " + (error.localizedMessage ?: "não foi possível reconhecer o texto") + ".")
+                    recognizer.close()
+                }
+            } catch (e: Exception) {
+                status.text = "ONLINE  •  PRONTO"
+                addMessage("Jarvis", "Não consegui abrir essa imagem: " + (e.localizedMessage ?: "formato não suportado"))
+            }
+            return
+        }
+        if (mime.startsWith("text/") || mime.contains("json") || mime.contains("xml")) {
+            worker.execute {
+                val extracted = try {
+                    contentResolver.openInputStream(uri)?.use { stream ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(4096)
+                        var total = 0
+                        while (total < 64 * 1024) {
+                            val count = stream.read(buffer, 0, minOf(buffer.size, 64 * 1024 - total))
+                            if (count <= 0) break
+                            output.write(buffer, 0, count)
+                            total += count
+                        }
+                        String(output.toByteArray(), Charsets.UTF_8).take(12000)
+                    }.orEmpty()
+                } catch (e: Exception) {
+                    "Falha ao ler arquivo: " + (e.localizedMessage ?: "erro")
+                }
+                runOnUiThread {
+                    status.text = "ONLINE  •  PRONTO"
+                    selectedAttachmentContext = extracted
+                    addMessage("Jarvis", "Arquivo textual carregado. Agora diga o que deseja analisar.")
+                }
+            }
+            return
+        }
+        status.text = "ONLINE  •  PRONTO"
+        addMessage("Jarvis", "Formato não suportado. Envie PDF, imagem ou arquivo de texto.")
     }
 
     private fun requestAi(base: String, key: String, prompt: String): String {
