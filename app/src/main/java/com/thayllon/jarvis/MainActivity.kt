@@ -427,9 +427,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             inputType = 129
         }
         provider.setSelection(ProviderCatalog.matching(endpoint.text.toString()))
+        var ignoreInitialProviderSelection = true
         provider.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (ignoreInitialProviderSelection) {
+                    ignoreInitialProviderSelection = false
+                    return
+                }
                 val selected = ProviderCatalog.profiles[position]
                 if (selected.endpoint.isNotBlank()) {
                     endpoint.setText(selected.endpoint)
