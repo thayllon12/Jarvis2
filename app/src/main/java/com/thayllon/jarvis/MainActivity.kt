@@ -458,7 +458,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             canvas.drawCircle(cx, cy, radius * 1.8f, paint)
             paint.shader = null
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = dp(1.5f).toFloat()
+            paint.strokeWidth = dp(2).toFloat()
             paint.color = 0xFF236D91.toInt()
             canvas.drawCircle(cx, cy, radius + dp(8), paint)
             paint.color = cyan
@@ -470,8 +470,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             paint.color = 0xFF9BEFFF.toInt()
             canvas.drawCircle(cx, cy, dp(9).toFloat(), paint)
             paint.color = white
-            canvas.drawCircle(cx - dp(4), cy - dp(2), dp(1.7f).toFloat(), paint)
-            canvas.drawCircle(cx + dp(4), cy - dp(2), dp(1.7f).toFloat(), paint)
+            canvas.drawCircle(cx - dp(4), cy - dp(2), dp(2).toFloat(), paint)
+            canvas.drawCircle(cx + dp(4), cy - dp(2), dp(2).toFloat(), paint)
             paint.color = cyan
             paint.textAlign = Paint.Align.CENTER
             paint.textSize = dp(9).toFloat()
