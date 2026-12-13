@@ -61,6 +61,19 @@ class AgentMemory(context: Context) : SQLiteOpenHelper(context, "jarvis_memory.d
         })
     }
 
+    fun clearAll() {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("conversations", null, null)
+            db.delete("memories", null, null)
+            db.delete("patterns", null, null)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun contextForAi(): String {
         val db = readableDatabase
         val memories = mutableListOf<String>()
