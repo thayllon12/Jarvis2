@@ -10,8 +10,12 @@ Jarvis V2 is a modular personal assistant project with an Android-first runtime 
 - Opt-in foreground wake phrase service. It requests offline recognition, but true offline operation depends on the installed Android speech recognition engine and a downloaded pt-BR offline language pack. Android 8 does not provide the newer on-device recognizer API.
 - Opt-in AccessibilityService for reading visible accessible text.
 - Local SQLite memory: explicit "lembre que..." facts, recent conversation and aggregate command-pattern counters.
-- Initial allowlisted skills: open selected apps, open web search in the browser, read accessible screen text, and select text attachments through Android Storage Access Framework.
-- Text attachments are bounded to a small amount of data. PDF/image/binary document extraction is not implemented yet.
+- Initial allowlisted skills: open selected apps, navigate to approved Android settings, open browser searches, read accessible screen text, and execute confirmed multi-step plans.
+- PDF extraction reads text from up to 20 pages, with a 30,000-character limit per attachment.
+- Image OCR uses the bundled ML Kit Latin text-recognition model, with a 20,000-character limit per image.
+- Text files are bounded to 64 KB read / 12,000 characters of conversation context.
+- Web research queries DuckDuckGo, collects up to five results, attempts to read a short text extract from each HTTPS page, and can summarize the collected material with the configured AI provider.
+- Web research and document extraction run off the UI thread. Scanned PDFs without an embedded text layer are not OCRed automatically yet.
 
 ## Additional targets
 - `desktop/`: Tauri 2 + TypeScript + Rust Windows companion shell. The interface is scaffolded; secure phone pairing and device transport are not implemented yet.
