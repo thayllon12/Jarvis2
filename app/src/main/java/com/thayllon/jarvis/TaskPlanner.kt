@@ -3,32 +3,74 @@ package com.thayllon.jarvis
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class JarvisStep(val id: Int, val title: String, val skill: String, val requiresConfirmation: Boolean)
+data class JarvisStep(
+    val id: Int,
+    val title: String,
+    val skill: String,
+    val input: String,
+    val requiresConfirmation: Boolean
+)
+
 data class JarvisPlan(val goal: String, val steps: List<JarvisStep>)
 
 object TaskPlanner {
-    private val allowedSkills = setOf("open_app", "read_screen", "web_search", "choose_file", "speak", "ask_user")
+    private val allowedSkills = setOf("open_app", "read_screen", "web_search", "speak")
+
+    fun buildPrompt(userGoal: String): String = """
+        Converta o objetivo abaixo em um plano executável para o Jarvis Android.
+        Responda SOMENTE com JSON válido, sem markdown ou explicações.
+        Formato: {"goal":"...","steps":[{"title":"...","skill":"open_app|read_screen|web_search|speak","input":"...","confirm":true}]}
+        Limites: 1 a 8 etapas, ordem lógica, títulos curtos.
+        open_app: input deve ser o nome exato do aplicativo instalado.
+        read_screen: input deve ser vazio.
+        web_search: input deve ser a consulta de pesquisa.
+        speak: input deve ser o texto a falar.
+        Nunca crie etapas para enviar mensagens, comprar, pagar, apagar arquivos, alterar contas, digitar senhas, contornar segurança ou controlar jogos.
+        Se o objetivo exigir uma capacidade que não esteja na lista, não invente uma skill; responda {"goal":"...","steps":[]} .
+        Objetivo do usuário: ${JSONObject.quote(userGoal.take(1200))}
+    """.trimIndent()
 
     fun parsePlan(raw: String): JarvisPlan? {
         return try {
-            val json = JSONObject(raw)
+            val cleaned = raw.trim()
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+            val first = cleaned.indexOf('{')
+            val last = cleaned.lastIndexOf('}')
+            if (first < 0 || last <= first) return null
+            val json = JSONObject(cleaned.substring(first, last + 1))
             val goal = json.optString("goal").trim()
             val array = json.optJSONArray("steps") ?: JSONArray()
-            if (goal.isBlank() || array.length() == 0 || array.length() > 12) return null
+            if (goal.isBlank() || array.length() == 0 || array.length() > 8) return null
             val steps = ArrayList<JarvisStep>()
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: return null
-                val skill = item.optString("skill")
+                val skill = item.optString("skill").trim()
                 if (skill !in allowedSkills) return null
                 val title = item.optString("title").trim()
-                if (title.isBlank()) return null
-                steps.add(JarvisStep(i + 1, title.take(180), skill, item.optBoolean("confirm", true)))
+                val input = item.optString("input").trim()
+                if (title.isBlank() || input.length > 500) return null
+                if ((skill == "open_app" || skill == "web_search" || skill == "speak") && input.isBlank()) return null
+                steps.add(
+                    JarvisStep(
+                        id = i + 1,
+                        title = title.take(160),
+                        skill = skill,
+                        input = input,
+                        requiresConfirmation = item.optBoolean("confirm", true) ||
+                            skill in setOf("open_app", "web_search", "speak")
+                    )
+                )
             }
-            JarvisPlan(goal.take(500), steps)
-        } catch (_: Exception) { null }
+            JarvisPlan(goal.take(400), steps)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun verificationPrompt(goal: String, completedSteps: List<String>): String =
-        "Verifique o objetivo: $goal. Etapas com evidência de conclusão: ${completedSteps.joinToString("; ")}. " +
-            "Separe ações realmente verificadas de ações apenas tentadas. Não declare sucesso sem evidência."
+        "Verifique o objetivo: $goal. Evidências observadas: ${completedSteps.joinToString("; ")}. " +
+            "Separe ações verificadas de ações apenas tentadas. Não declare sucesso sem evidência."
 }
