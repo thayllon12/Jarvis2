@@ -61,7 +61,7 @@ object TaskPlanner {
                         skill = skill,
                         input = input,
                         requiresConfirmation = item.optBoolean("confirm", true) ||
-                            skill in setOf("open_app", "web_search", "speak")
+                            skill in setOf("open_app", "web_search", "speak", "device_settings")
                     )
                 )
             }
