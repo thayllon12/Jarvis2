@@ -1,6 +1,7 @@
 package com.pocketbilliards
 
 import android.app.Activity
+import android.content.Context
 import android.os.Bundle
 import android.view.View
 import android.view.MotionEvent
@@ -14,13 +15,13 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.decorView.systemUiVisibility = 5894 or 1024 or 512 or 4096
-        setContentView(PoolView())
+        setContentView(PoolView(this))
     }
 }
 private data class Ball(var x:Float,var y:Float,var vx:Float=0f,var vy:Float=0f,val n:Int,val cue:Boolean=false,var live:Boolean=true) {
     val group get()=if(n==0)0 else if(n==8)8 else if(n<8)1 else 2
 }
-private class PoolView:View() {
+private class PoolView(context: Context):View(context) {
     private val paint=Paint(3)
     private val sound=ToneGenerator(AudioManager.STREAM_MUSIC,75)
     private var uiPool:SoundPool?=null
