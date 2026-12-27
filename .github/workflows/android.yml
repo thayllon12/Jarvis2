@@ -19,13 +19,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Fetch Kenney UI audio (CC0)
-        run: |
-          mkdir -p /tmp/kenney app/src/main/assets/sfx
-          curl -fL 'https://kenney.nl/media/pages/assets/ui-audio/490d233f68-1677590494/kenney_ui-audio.zip' -o /tmp/kenney/ui.zip
-          unzip -q /tmp/kenney/ui.zip -d /tmp/kenney/unpacked
-          f="$(find /tmp/kenney/unpacked -type f -iname 'click*.ogg' | head -n 1)"
-          if [ -n "$f" ]; then cp "$f" app/src/main/assets/sfx/ui-click.ogg; fi
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
