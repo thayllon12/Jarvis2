@@ -7,6 +7,7 @@ import android.view.MotionEvent
 import android.graphics.*
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.media.SoundPool
 import kotlin.math.*
 
 class MainActivity : Activity() {
@@ -22,6 +23,8 @@ private data class Ball(var x:Float,var y:Float,var vx:Float=0f,var vy:Float=0f,
 private class PoolView:View {
     private val paint=Paint(3)
     private val sound=ToneGenerator(AudioManager.STREAM_MUSIC,75)
+    private var uiPool:SoundPool?=null
+    private var clickId=0
     private val balls= mutableListOf<Ball>()
     private val pockets=arrayOf(floatArrayOf(75f,95f),floatArrayOf(500f,82f),floatArrayOf(925f,95f),floatArrayOf(75f,495f),floatArrayOf(500f,508f),floatArrayOf(925f,495f))
     private val colors=intArrayOf(-1,0xFFFFD33D.toInt(),0xFF2476D2.toInt(),0xFFD94141.toInt(),0xFF7542A8.toInt(),0xFFFF8A24.toInt(),0xFF239A62.toInt(),0xFF8C2636.toInt(),0xFF171717.toInt(),0xFFFFD33D.toInt(),0xFF2476D2.toInt(),0xFFD94141.toInt(),0xFF7542A8.toInt(),0xFFFF8A24.toInt(),0xFF239A62.toInt(),0xFF8C2636.toInt())
@@ -29,7 +32,12 @@ private class PoolView:View {
     private var moving=false; private var dragging=false; private var muted=false; private var foul=false; private var pocketed=0; private var winner=-1
     private var dx=0f; private var dy=0f; private var power=0f; private var last=System.nanoTime()
     private val table=RectF(70f,90f,930f,500f)
-    init { isFocusable=true; rack() }
+    init {
+        isFocusable=true
+        uiPool=SoundPool.Builder().setMaxStreams(3).build()
+        try { val names=context.assets.list("sfx") ?: emptyArray(); val file=names.firstOrNull{it.startsWith("ui-click.")}; if(file!=null) clickId=uiPool!!.load(context.assets.openFd("sfx/$file"),1) } catch(_:Exception){}
+        rack()
+    }
     private fun rack() {
         balls.clear(); balls.add(Ball(260f,295f,n=0,cue=true))
         val order=intArrayOf(1,9,2,10,8,3,11,4,12,5,13,6,14,7,15); var k=0
@@ -38,6 +46,7 @@ private class PoolView:View {
         invalidate()
     }
     private fun tone(t:Int) { if(!muted) try { sound.startTone(t,55) } catch(_:Exception){} }
+    private fun click() { if(!muted && clickId!=0) try { uiPool?.play(clickId,0.75f,0.75f,1,0,1f) } catch(_:Exception){} }
     override fun onDraw(c:Canvas) {
         super.onDraw(c); c.drawColor(0xFF0B1216.toInt())
         val s=min(width/1000f,height/600f); c.save(); c.translate((width-1000*s)/2,(height-600*s)/2); c.scale(s,s)
@@ -83,14 +92,14 @@ private class PoolView:View {
         when(e.action) {
             MotionEvent.ACTION_DOWN -> {
                 if(winner>=0) { rack(); return true }
-                if(x>800&&y>520) { muted=!muted; invalidate(); return true }
+                if(x>800&&y>520) { muted=!muted; click(); invalidate(); return true }
                 val cue=balls.firstOrNull{it.cue&&it.live}
                 if(!moving&&cue!=null&&hypot(cue.x-x,cue.y-y)<75) { dragging=true; dx=x; dy=y; power=0f; return true }
             }
             MotionEvent.ACTION_MOVE -> if(dragging) { dx=x; dy=y; val cue=balls.first{it.cue&&it.live}; power=(hypot(cue.x-x,cue.y-y)/170).coerceIn(0f,1f); invalidate(); return true }
             MotionEvent.ACTION_UP -> if(dragging) {
                 val cue=balls.first{it.cue&&it.live}; val vx=cue.x-x; val vy=cue.y-y; val len=max(1f,hypot(vx,vy))
-                if(len>8) { val force=4f+power*18f; cue.vx=vx/len*force; cue.vy=vy/len*force; moving=true; foul=false; pocketed=0; tone(ToneGenerator.TONE_PROP_BEEP) }
+                if(len>8) { val force=4f+power*18f; cue.vx=vx/len*force; cue.vy=vy/len*force; moving=true; foul=false; pocketed=0; click(); tone(ToneGenerator.TONE_PROP_BEEP) }
                 dragging=false; invalidate(); return true
             }
         }
