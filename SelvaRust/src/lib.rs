@@ -45,6 +45,9 @@ pub fn start_game() {
             ..default()
         }))
         .insert_resource(ClearColor(Color::srgb(0.48, 0.70, 0.82)))
+        // Mobile-first rendering: avoid expensive multisampling and shadow maps
+        // that can exhaust memory or crash on some Android GPU drivers.
+        .insert_resource(Msaa::Off)
         .add_systems(Startup, (setup, setup_game_ui))
         .insert_resource(GameState { wood: 0, stone: 0, hunger: 100.0, thirst: 100.0, day: 0.0, message: "Explore a ilha e colete recursos.".into() })
         .add_systems(Update, (player_movement, camera_follow, animate_fire, gather_resources, build_shelter, survival_tick, update_hud, day_cycle))
@@ -70,7 +73,7 @@ fn setup(
     commands.spawn((
         DirectionalLight {
             illuminance: 18_000.0,
-            shadow_maps_enabled: true,
+            shadow_maps_enabled: false,
             ..default()
         },
         Transform::from_xyz(-70.0, 100.0, 45.0).looking_at(Vec3::ZERO, Vec3::Y),
@@ -96,15 +99,49 @@ fn setup(
     for (i, (x,z)) in tree_positions.into_iter().enumerate() {
         let h = 5.0 + (i % 4) as f32 * 0.8;
         commands.spawn((Mesh3d(meshes.add(Cylinder::new(0.42, h))), MeshMaterial3d(mats.bark.clone()), Transform::from_xyz(x, 2.2 + h * 0.5, z)));
+        // Camadas de copa cônicas para uma silhueta de árvore mais definida.
         for layer in 0..3 {
-            let r = 2.5 - layer as f32 * 0.42;
-            commands.spawn((Mesh3d(meshes.add(Sphere::new(r))), MeshMaterial3d(mats.leaves.clone()), Transform::from_xyz(x, h + 2.1 + layer as f32 * 1.45, z).with_scale(Vec3::new(1.0, 1.12, 1.0))));
+            let radius = 2.7 - layer as f32 * 0.48;
+            let height = 3.5 - layer as f32 * 0.25;
+            commands.spawn((
+                Mesh3d(meshes.add(Cone::new(radius, height))),
+                MeshMaterial3d(mats.leaves.clone()),
+                Transform::from_xyz(x, h + 1.0 + layer as f32 * 1.55, z)
+                    .with_rotation(Quat::from_rotation_y((i * 17 + layer * 31) as f32)),
+            ));
+        }
+        // Pequenas raízes aparentes ajudam a árvore a se integrar ao terreno.
+        for side in [-1.0_f32, 1.0] {
+            commands.spawn((
+                Mesh3d(meshes.add(Cylinder::new(0.16, 1.25))),
+                MeshMaterial3d(mats.bark.clone()),
+                Transform::from_xyz(x + side * 0.48, 2.75, z)
+                    .with_rotation(Quat::from_rotation_z(side * 0.62)),
+            ));
         }
     }
 
     // Pedras, troncos caídos e pequenos detalhes de cenário.
     for (i, (x,z)) in [(-15.,4.),(13.,8.),(-8.,-8.),(21.,-4.),(-28.,-1.),(5.,-31.),(34.,8.),(-5.,18.)].into_iter().enumerate() {
         commands.spawn((Mesh3d(meshes.add(Sphere::new(1.4 + (i % 3) as f32 * 0.35))), MeshMaterial3d(mats.stone.clone()), Transform::from_xyz(x, 2.2, z).with_scale(Vec3::new(1.3,0.75,1.0)).with_rotation(Quat::from_rotation_y(i as f32))));
+    }
+
+    // Recursos coletáveis distribuídos perto das trilhas da ilha.
+    for (i, (x, z)) in [(-9.0, 10.0), (17.0, -8.0), (-21.0, -12.0), (4.0, 22.0), (29.0, 5.0)] .into_iter().enumerate() {
+        commands.spawn((
+            Mesh3d(meshes.add(Cuboid::new(1.9, 0.65, 0.8))),
+            MeshMaterial3d(mats.wood.clone()),
+            Transform::from_xyz(x, 2.75, z).with_rotation(Quat::from_rotation_y(i as f32 * 0.7)),
+            ResourceNode { wood: true },
+        ));
+    }
+    for (i, (x, z)) in [(-17.0, 8.0), (11.0, 18.0), (25.0, -22.0), (-31.0, 3.0), (2.0, -25.0)] .into_iter().enumerate() {
+        commands.spawn((
+            Mesh3d(meshes.add(Sphere::new(1.25 + (i % 2) as f32 * 0.3))),
+            MeshMaterial3d(mats.stone.clone()),
+            Transform::from_xyz(x, 2.7, z).with_scale(Vec3::new(1.3, 0.8, 1.0)),
+            ResourceNode { wood: false },
+        ));
     }
 
     // Abrigo de madeira.
@@ -117,7 +154,7 @@ fn setup(
     // Fogueira e luz quente.
     commands.spawn((Mesh3d(meshes.add(Cylinder::new(1.15, 0.35))), MeshMaterial3d(mats.stone.clone()), Transform::from_xyz(-4.0, 2.0, 3.0)));
     commands.spawn((Mesh3d(meshes.add(Cone::new(0.85, 2.8))), MeshMaterial3d(mats.fire.clone()), Transform::from_xyz(-4.0, 3.5, 3.0)));
-    commands.spawn((PointLight { intensity: 1_900_000.0, range: 24.0, color: Color::srgb(1.0, 0.34, 0.10), shadow_maps_enabled: true, ..default() }, Transform::from_xyz(-4.0, 5.0, 3.0)));
+    commands.spawn((PointLight { intensity: 650_000.0, range: 16.0, color: Color::srgb(1.0, 0.34, 0.10), shadow_maps_enabled: false, ..default() }, Transform::from_xyz(-4.0, 5.0, 3.0)));
 
     // Personagem.
     commands.spawn((Mesh3d(meshes.add(Capsule3d::new(0.65, 1.4))), MeshMaterial3d(materials.add(Color::srgb(0.72, 0.36, 0.19))), Transform::from_xyz(0.0, 3.0, 0.0), Player));
