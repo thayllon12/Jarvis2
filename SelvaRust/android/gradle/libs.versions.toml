@@ -1,0 +1,7 @@
+[versions]
+appcompat = "1.7.1"
+gamesActivity = "4.4.2"
+
+[libraries]
+appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
+games-activity = { group = "androidx.games", name = "games-activity", version.ref = "gamesActivity" }
