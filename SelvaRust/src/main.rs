@@ -4,6 +4,15 @@ use bevy::prelude::*;
 struct Player;
 #[derive(Component)]
 struct FollowCamera;
+#[derive(Component)]
+struct ResourceNode { wood: bool }
+#[derive(Component)]
+struct Hud;
+#[derive(Component, Clone, Copy)]
+enum GameButton { Forward, Back, Left, Right, Gather, Build }
+#[derive(Resource)]
+struct GameState { wood: u32, stone: u32, hunger: f32, thirst: f32, day: f32, message: String }
+
 
 #[derive(Resource)]
 struct WorldMaterials {
@@ -29,8 +38,9 @@ fn main() {
             ..default()
         }))
         .insert_resource(ClearColor(Color::srgb(0.48, 0.70, 0.82)))
-        .add_systems(Startup, setup)
-        .add_systems(Update, (player_movement, camera_follow, animate_fire))
+        .add_systems(Startup, (setup, setup_game_ui))
+        .insert_resource(GameState { wood: 0, stone: 0, hunger: 100.0, thirst: 100.0, day: 0.0, message: "Explore a ilha e colete recursos.".into() })
+        .add_systems(Update, (player_movement, camera_follow, animate_fire, gather_resources, build_shelter, survival_tick, update_hud, day_cycle))
         .run();
 }
 
@@ -114,10 +124,30 @@ fn setup(
 fn player_movement(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
+    buttons: Query<(&Interaction, &GameButton)>,
+    mut state: ResMut<GameState>,
     mut player: Query<&mut Transform, With<Player>>,
 ) {
     let Ok(mut transform) = player.single_mut() else { return; };
     let mut direction = Vec3::ZERO;
+    let mut mobile = Vec3::ZERO;
+    let mut gather_pressed = false;
+    let mut build_pressed = false;
+    for (interaction, button) in &buttons {
+        if *interaction == Interaction::Pressed {
+            match button {
+                GameButton::Forward => mobile.z -= 1.0,
+                GameButton::Back => mobile.z += 1.0,
+                GameButton::Left => mobile.x -= 1.0,
+                GameButton::Right => mobile.x += 1.0,
+                GameButton::Gather => gather_pressed = true,
+                GameButton::Build => build_pressed = true,
+            }
+        }
+    }
+    direction += mobile;
+    if build_pressed { /* handled by build system */ }
+    let _ = (gather_pressed, &mut state);
     if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) { direction.z -= 1.0; }
     if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) { direction.z += 1.0; }
     if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) { direction.x -= 1.0; }
