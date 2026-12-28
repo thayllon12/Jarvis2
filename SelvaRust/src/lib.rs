@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+use bevy::ui::widget::Button;
 
 #[derive(Component)]
 struct Player;
@@ -185,7 +186,7 @@ fn animate_fire(time: Res<Time>, mut fire: Query<&mut Transform, (With<Mesh3d>, 
 fn setup_game_ui(mut commands: Commands) {
     commands.spawn((
         Text::new("SELVA  |  Fronteira Selvagem"),
-        TextFont { font_size: 28.0, ..default() },
+        TextFont { font_size: bevy::text::FontSize::Px(28.0), ..default() },
         TextColor(Color::WHITE),
         Node {
             position_type: PositionType::Absolute,
@@ -219,7 +220,7 @@ fn setup_game_ui(mut commands: Commands) {
             },
             BackgroundColor(Color::srgba(0.06, 0.10, 0.08, 0.86)),
             Text::new(label),
-            TextFont { font_size: 18.0, ..default() },
+            TextFont { font_size: bevy::text::FontSize::Px(18.0), ..default() },
             TextColor(Color::WHITE),
         ));
     }
