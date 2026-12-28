@@ -1,5 +1,6 @@
 use bevy::prelude::*;
-use bevy::ui::widget::Button;
+use bevy::ui_widgets::Button;
+use bevy::ui::Pressed;
 
 #[derive(Component)]
 struct Player;
@@ -130,7 +131,7 @@ fn setup(
 fn player_movement(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
-    buttons: Query<(&Interaction, &GameButton)>,
+    buttons: Query<(&Pressed, &GameButton)>,
     mut state: ResMut<GameState>,
     mut player: Query<&mut Transform, With<Player>>,
 ) {
@@ -140,7 +141,7 @@ fn player_movement(
     let mut gather_pressed = false;
     let mut build_pressed = false;
     for (interaction, button) in &buttons {
-        if *interaction == Interaction::Pressed {
+        if true {
             match button {
                 GameButton::Forward => mobile.z -= 1.0,
                 GameButton::Back => mobile.z += 1.0,
@@ -228,7 +229,7 @@ fn setup_game_ui(mut commands: Commands) {
 
 fn gather_resources(
     mut commands: Commands,
-    buttons: Query<(&Interaction, &GameButton), Changed<Interaction>>,
+    buttons: Query<(&Pressed, &GameButton), Changed<Pressed>>,
     player: Query<&Transform, With<Player>>,
     nodes: Query<(Entity, &Transform, &ResourceNode)>,
     mut state: ResMut<GameState>,
