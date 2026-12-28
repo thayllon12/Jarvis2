@@ -1,8 +1,19 @@
-# Pocket Billiards
-Native Android offline 2-player pool game for one shared phone. Landscape, touch aiming, power control, ball collisions, pockets, turn switching, solids/stripes assignment, score and 8-ball match end.
-## Build
-Run the **Build Android APK** GitHub Actions workflow. Download the `Pocket-Billiards-debug` artifact.
-## Controls
-Drag backward from the white cue ball to aim; pull farther for more power; release to shoot. Tap SOUND ON/OFF to mute. Tap after a match ends to rack again.
-## Assets
-Table, balls and interface are rendered with native Android Canvas. Impact feedback uses Android's built-in tone generator and works offline. Kenney's UI Audio CC0 pack is downloaded by the CI workflow for the app's asset bundle when a matching click sample is available: https://kenney.nl/assets/ui-audio. Kenney assets are CC0; see https://kenney.nl.
+# Jarvis2 — Rua Neon
+
+**Rua Neon** é o jogo Android 3D deste repositório. Dirija por uma avenida noturna, troque de faixa e desvie dos outros carros para bater seu recorde.
+
+## Jogo
+O projeto Android está em [`RuaNeon/`](RuaNeon/).
+
+### Recursos gráficos
+- Cidade e elementos repetidos com `THREE.InstancedMesh`.
+- Materiais PBR com mapas de cor, rugosidade, metalness e relevo.
+- Asfalto molhado com reflexo planar.
+- Placas, janelas, faróis e lanternas emissivos.
+- Feixes de luz estilizados e pós-processamento cinematográfico.
+- Controles por toque para celular, pontuação e recorde local.
+
+## Gerar o APK
+1. Abra [GitHub Actions](../../actions/workflows/ruaneon-apk.yml).
+2. Selecione **Rua Neon Android APK** e clique em **Run workflow** (ou aguarde o build iniciado por push).
+3. Abra a execução concluída e baixe o artefato **RuaNeon-APK**.
