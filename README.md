@@ -1,19 +1,28 @@
-# Jarvis2 — Rua Neon
+# Jarvis2 — Projetos de jogos
 
-**Rua Neon** é o jogo Android 3D deste repositório. Dirija por uma avenida noturna, troque de faixa e desvie dos outros carros para bater seu recorde.
+Este repositório contém dois projetos independentes:
 
-## Jogo
-O projeto Android está em [`RuaNeon/`](RuaNeon/).
+## SELVA — Fronteira Selvagem (Rust)
+Protótipo 3D de exploração em ilha, feito em Rust com Bevy 0.20.1.
+- Floresta procedural, praia, oceano, pedras e relevo.
+- Abrigo de madeira e fogueira com iluminação dinâmica.
+- Personagem controlável e câmera de acompanhamento.
+- Renderização 3D com materiais PBR e sombras.
+- Janela redimensionável; pode rodar em monitor 4K conforme a capacidade do computador.
 
-### Recursos gráficos
-- Cidade e elementos repetidos com `THREE.InstancedMesh`.
-- Materiais PBR com mapas de cor, rugosidade, metalness e relevo.
-- Asfalto molhado com reflexo planar.
-- Placas, janelas, faróis e lanternas emissivos.
-- Feixes de luz estilizados e pós-processamento cinematográfico.
-- Controles por toque para celular, pontuação e recorde local.
+Código: [SelvaRust](SelvaRust/)  
+Build Linux: [GitHub Actions](.github/workflows/selvarust.yml)
 
-## Gerar o APK
-1. Abra [GitHub Actions](../../actions/workflows/ruaneon-apk.yml).
-2. Selecione **Rua Neon Android APK** e clique em **Run workflow** (ou aguarde o build iniciado por push).
-3. Abra a execução concluída e baixe o artefato **RuaNeon-APK**.
+Para executar:
+```bash
+cd SelvaRust
+cargo run --release
+```
+
+## Rua Neon (Android)
+Jogo 3D de direção arcade para Android, com controles por toque e geração de APK.
+
+Código: [RuaNeon](RuaNeon/)  
+Build Android: [GitHub Actions](.github/workflows/ruaneon-apk.yml)
+
+> Os projetos têm tecnologias e builds separados.
