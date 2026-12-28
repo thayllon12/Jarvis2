@@ -54,7 +54,7 @@ fn setup(
     commands.spawn((
         DirectionalLight {
             illuminance: 18_000.0,
-            shadow_map_enabled: true,
+            shadow_maps_enabled: true,
             ..default()
         },
         Transform::from_xyz(-70.0, 100.0, 45.0).looking_at(Vec3::ZERO, Vec3::Y),
@@ -101,7 +101,7 @@ fn setup(
     // Fogueira e luz quente.
     commands.spawn((Mesh3d(meshes.add(Cylinder::new(1.15, 0.35))), MeshMaterial3d(mats.stone.clone()), Transform::from_xyz(-4.0, 2.0, 3.0)));
     commands.spawn((Mesh3d(meshes.add(Cone::new(0.85, 2.8))), MeshMaterial3d(mats.fire.clone()), Transform::from_xyz(-4.0, 3.5, 3.0)));
-    commands.spawn((PointLight { intensity: 1_900_000.0, range: 24.0, color: Color::srgb(1.0, 0.34, 0.10), shadow_map_enabled: true, ..default() }, Transform::from_xyz(-4.0, 5.0, 3.0)));
+    commands.spawn((PointLight { intensity: 1_900_000.0, range: 24.0, color: Color::srgb(1.0, 0.34, 0.10), shadow_maps_enabled: true, ..default() }, Transform::from_xyz(-4.0, 5.0, 3.0)));
 
     // Personagem.
     commands.spawn((Mesh3d(meshes.add(Capsule3d::new(0.65, 1.4))), MeshMaterial3d(materials.add(Color::srgb(0.72, 0.36, 0.19))), Transform::from_xyz(0.0, 3.0, 0.0), Player));
