@@ -47,8 +47,6 @@ jobs:
 
       - name: Build native game library for Android
         working-directory: SelvaRust
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
         run: |
           cargo ndk -t arm64-v8a -P 26 -o android/app/src/main/jniLibs build --release
 
@@ -61,19 +59,36 @@ jobs:
         working-directory: SelvaRust/android
         run: gradle --no-daemon assembleRelease
 
-      - name: Sign installable APK (CI test key)
+      - name: Sign installable APK
         working-directory: SelvaRust
+        env:
+          SELVA_KEYSTORE_BASE64: ${{ secrets.SELVA_KEYSTORE_BASE64 }}
+          SELVA_KEYSTORE_PASSWORD: ${{ secrets.SELVA_KEYSTORE_PASSWORD }}
+          SELVA_KEY_ALIAS: ${{ secrets.SELVA_KEY_ALIAS }}
+          SELVA_KEY_PASSWORD: ${{ secrets.SELVA_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          KEYSTORE="$RUNNER_TEMP/selva-ci.jks"
-          keytool -genkeypair -v -keystore "$KEYSTORE" -storepass changeit -keypass changeit \
-            -alias selva-ci -keyalg RSA -keysize 2048 -validity 3650 \
-            -dname "CN=SELVA CI,O=SELVA,C=BR"
+          KEYSTORE="$RUNNER_TEMP/selva-release.jks"
+          if [ -n "${SELVA_KEYSTORE_BASE64:-}" ] && [ -n "${SELVA_KEYSTORE_PASSWORD:-}" ] && [ -n "${SELVA_KEY_ALIAS:-}" ] && [ -n "${SELVA_KEY_PASSWORD:-}" ]; then
+            echo "$SELVA_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+            STORE_PASS="$SELVA_KEYSTORE_PASSWORD"
+            KEY_ALIAS="$SELVA_KEY_ALIAS"
+            KEY_PASS="$SELVA_KEY_PASSWORD"
+            echo "Using configured private release signing key."
+          else
+            keytool -genkeypair -v -keystore "$KEYSTORE" -storepass changeit -keypass changeit \
+              -alias selva-ci -keyalg RSA -keysize 2048 -validity 3650 \
+              -dname "CN=SELVA CI,O=SELVA,C=BR"
+            STORE_PASS="changeit"
+            KEY_ALIAS="selva-ci"
+            KEY_PASS="changeit"
+            echo "WARNING: temporary CI key; not suitable for Play Store updates."
+          fi
           APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
           OUT="android/app/build/outputs/apk/release/SELVA-Android-arm64.apk"
           "$ANDROID_HOME/build-tools/37.0.0/zipalign" -f -p 4 "$APK" "$RUNNER_TEMP/aligned.apk"
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign --ks "$KEYSTORE" --ks-key-alias selva-ci \
-            --ks-pass pass:changeit --key-pass pass:changeit --out "$OUT" "$RUNNER_TEMP/aligned.apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "pass:$STORE_PASS" --key-pass "pass:$KEY_PASS" --out "$OUT" "$RUNNER_TEMP/aligned.apk"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$OUT"
 
       - name: Upload signed APK
