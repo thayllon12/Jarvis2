@@ -234,9 +234,7 @@ fn gather_resources(
     nodes: Query<(Entity, &Transform, &ResourceNode)>,
     mut state: ResMut<GameState>,
 ) {
-    let gather = buttons.iter().any(|(interaction, action)| {
-        *interaction == Interaction::Pressed && matches!(action, GameButton::Gather)
-    });
+    let gather = buttons.iter().any(|(_, action)| matches!(action, GameButton::Gather));
     if !gather { return; }
     let Ok(player_transform) = player.single() else { return; };
     let nearest = nodes.iter()
@@ -256,15 +254,13 @@ fn gather_resources(
 
 fn build_shelter(
     mut commands: Commands,
-    buttons: Query<(&Interaction, &GameButton), Changed<Interaction>>,
+    buttons: Query<(&Pressed, &GameButton), Changed<Pressed>>,
     mut state: ResMut<GameState>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     player: Query<&Transform, With<Player>>,
 ) {
-    let build = buttons.iter().any(|(interaction, action)| {
-        *interaction == Interaction::Pressed && matches!(action, GameButton::Build)
-    });
+    let build = buttons.iter().any(|(_, action)| matches!(action, GameButton::Build));
     if !build { return; }
     if state.wood < 5 || state.stone < 3 {
         state.message = "Precisa de 5 madeiras e 3 pedras.".into();
