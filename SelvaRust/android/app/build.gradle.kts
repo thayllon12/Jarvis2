@@ -26,3 +26,8 @@ android {
         debug { applicationIdSuffix = ".debug" }
     }
 }
+
+dependencies {
+    implementation(libs.appcompat)
+    implementation(libs.games.activity)
+}
