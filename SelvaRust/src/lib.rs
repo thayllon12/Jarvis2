@@ -180,3 +180,130 @@ fn camera_follow(
 fn animate_fire(time: Res<Time>, mut fire: Query<&mut Transform, (With<Mesh3d>, Without<Player>)>) {
     let _ = (&time, &mut fire);
 }
+
+
+fn setup_game_ui(mut commands: Commands) {
+    commands.spawn((
+        Text::new("SELVA  |  Fronteira Selvagem"),
+        TextFont { font_size: 28.0, ..default() },
+        TextColor(Color::WHITE),
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(18.0),
+            left: Val::Px(20.0),
+            ..default()
+        },
+        Hud,
+    ));
+    let controls = [
+        (GameButton::Forward, "▲", 24.0, 92.0),
+        (GameButton::Back, "▼", 24.0, 164.0),
+        (GameButton::Left, "◀", 24.0, 128.0),
+        (GameButton::Right, "▶", 96.0, 128.0),
+        (GameButton::Gather, "COLETAR", 24.0, 224.0),
+        (GameButton::Build, "ABRIGO", 132.0, 224.0),
+    ];
+    for (action, label, left, top) in controls {
+        commands.spawn((
+            Button,
+            action,
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(left),
+                top: Val::Px(top),
+                width: Val::Px(if matches!(action, GameButton::Gather | GameButton::Build) { 100.0 } else { 64.0 }),
+                height: Val::Px(58.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.06, 0.10, 0.08, 0.86)),
+            Text::new(label),
+            TextFont { font_size: 18.0, ..default() },
+            TextColor(Color::WHITE),
+        ));
+    }
+}
+
+fn gather_resources(
+    mut commands: Commands,
+    buttons: Query<(&Interaction, &GameButton), Changed<Interaction>>,
+    player: Query<&Transform, With<Player>>,
+    nodes: Query<(Entity, &Transform, &ResourceNode)>,
+    mut state: ResMut<GameState>,
+) {
+    let gather = buttons.iter().any(|(interaction, action)| {
+        *interaction == Interaction::Pressed && matches!(action, GameButton::Gather)
+    });
+    if !gather { return; }
+    let Ok(player_transform) = player.single() else { return; };
+    let nearest = nodes.iter()
+        .filter(|(_, transform, _)| transform.translation.distance(player_transform.translation) < 5.0)
+        .min_by(|a, b| {
+            a.1.translation.distance_squared(player_transform.translation)
+                .total_cmp(&b.1.translation.distance_squared(player_transform.translation))
+        });
+    if let Some((entity, _, node)) = nearest {
+        if node.wood { state.wood += 1; } else { state.stone += 1; }
+        commands.entity(entity).despawn();
+        state.message = "Recurso coletado.".into();
+    } else {
+        state.message = "Chegue mais perto de uma árvore ou pedra.".into();
+    }
+}
+
+fn build_shelter(
+    mut commands: Commands,
+    buttons: Query<(&Interaction, &GameButton), Changed<Interaction>>,
+    mut state: ResMut<GameState>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    player: Query<&Transform, With<Player>>,
+) {
+    let build = buttons.iter().any(|(interaction, action)| {
+        *interaction == Interaction::Pressed && matches!(action, GameButton::Build)
+    });
+    if !build { return; }
+    if state.wood < 5 || state.stone < 3 {
+        state.message = "Precisa de 5 madeiras e 3 pedras.".into();
+        return;
+    }
+    let Ok(transform) = player.single() else { return; };
+    let position = transform.translation + Vec3::new(4.0, 1.5, 0.0);
+    commands.spawn((
+        Mesh3d(meshes.add(Cuboid::new(4.0, 3.0, 4.0))),
+        MeshMaterial3d(materials.add(Color::srgb(0.34, 0.21, 0.12))),
+        Transform::from_translation(position),
+    ));
+    state.wood -= 5;
+    state.stone -= 3;
+    state.message = "Abrigo construído.".into();
+}
+
+fn survival_tick(time: Res<Time>, mut state: ResMut<GameState>) {
+    let elapsed = time.delta_secs();
+    state.hunger = (state.hunger - elapsed * 0.12).max(0.0);
+    state.thirst = (state.thirst - elapsed * 0.18).max(0.0);
+}
+
+fn update_hud(state: Res<GameState>, mut labels: Query<&mut Text, With<Hud>>) {
+    if !state.is_changed() { return; }
+    for mut text in &mut labels {
+        text.0 = format!(
+            "SELVA  |  Madeira: {}  Pedra: {}\nFome: {:.0}%  Sede: {:.0}%\n{}",
+            state.wood, state.stone, state.hunger, state.thirst, state.message
+        );
+    }
+}
+
+fn day_cycle(
+    time: Res<Time>,
+    mut state: ResMut<GameState>,
+    mut lights: Query<&mut DirectionalLight>,
+) {
+    state.day = (state.day + time.delta_secs() * 0.025) % std::f32::consts::TAU;
+    let daylight = (state.day.sin() * 0.5 + 0.5).clamp(0.12, 1.0);
+    for mut light in &mut lights {
+        light.illuminance = 1_500.0 + daylight * 16_500.0;
+    }
+}
