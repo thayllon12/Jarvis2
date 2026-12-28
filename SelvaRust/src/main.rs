@@ -49,7 +49,6 @@ fn setup(
         wood: materials.add(Color::srgb(0.38, 0.23, 0.13)),
         fire: materials.add(StandardMaterial { base_color: Color::srgb(1.0, 0.31, 0.055), emissive: LinearRgba::new(7.0, 1.4, 0.12, 1.0), ..default() }),
     };
-    commands.insert_resource(mats);
 
     commands.spawn((
         DirectionalLight {
