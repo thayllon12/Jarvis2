@@ -1,0 +1,85 @@
+name: SELVA Android APK
+on:
+  push:
+    paths:
+      - "SelvaRust/**"
+      - ".github/workflows/selvarust-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: selva-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;29.0.14206865"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: SelvaRust
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build native game library for Android
+        working-directory: SelvaRust
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
+        run: |
+          cargo ndk -t arm64-v8a -P 26 -o android/app/src/main/jniLibs build --release
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.8.0"
+
+      - name: Build Android APK
+        working-directory: SelvaRust/android
+        run: gradle --no-daemon assembleRelease
+
+      - name: Sign installable APK (CI test key)
+        working-directory: SelvaRust
+        run: |
+          set -euo pipefail
+          KEYSTORE="$RUNNER_TEMP/selva-ci.jks"
+          keytool -genkeypair -v -keystore "$KEYSTORE" -storepass changeit -keypass changeit \
+            -alias selva-ci -keyalg RSA -keysize 2048 -validity 3650 \
+            -dname "CN=SELVA CI,O=SELVA,C=BR"
+          APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          OUT="android/app/build/outputs/apk/release/SELVA-Android-arm64.apk"
+          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -f -p 4 "$APK" "$RUNNER_TEMP/aligned.apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign --ks "$KEYSTORE" --ks-key-alias selva-ci \
+            --ks-pass pass:changeit --key-pass pass:changeit --out "$OUT" "$RUNNER_TEMP/aligned.apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$OUT"
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SELVA-Android-arm64
+          path: SelvaRust/android/app/build/outputs/apk/release/SELVA-Android-arm64.apk
+          if-no-files-found: error
+          retention-days: 30
